@@ -59,7 +59,7 @@ public class ClearMessagesDialog extends DialogBase {
         jPanel1 = new javax.swing.JPanel();
         ClearCommandRadioButton = new javax.swing.JRadioButton();
         MQGETRadioButton = new javax.swing.JRadioButton();
-        ForceRadioButton = new javax.swing.JRadioButton();
+        ForceCheckBox = new javax.swing.JCheckBox();
         StringFilterLabel = new javax.swing.JLabel();
         StringFilterTextField = new javax.swing.JTextField();
         ClearButton = new javax.swing.JButton();
@@ -93,8 +93,7 @@ public class ClearMessagesDialog extends DialogBase {
         ClearButtonGroup.add(MQGETRadioButton);
         MQGETRadioButton.setText("Queue will be cleared using MQGET API calls");
 
-        ClearButtonGroup.add(ForceRadioButton);
-        ForceRadioButton.setText("Queue will be cleared by force (open get follow by MQGET calls)");
+        ForceCheckBox.setText("Force: allow get on the queue while clearing, if it is inhibited");
 
         StringFilterLabel.setText("Only clear messages with string :");
         StringFilterLabel.setPreferredSize(new java.awt.Dimension(150, 25));
@@ -116,7 +115,9 @@ public class ClearMessagesDialog extends DialogBase {
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(ClearCommandRadioButton)
                             .addComponent(MQGETRadioButton)
-                            .addComponent(ForceRadioButton))
+                            .addGroup(jPanel1Layout.createSequentialGroup()
+                                .addGap(21, 21, 21)
+                                .addComponent(ForceCheckBox)))
                         .addGap(0, 0, Short.MAX_VALUE)))
                 .addContainerGap())
         );
@@ -128,7 +129,7 @@ public class ClearMessagesDialog extends DialogBase {
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(MQGETRadioButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(ForceRadioButton)
+                .addComponent(ForceCheckBox)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(StringFilterLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -213,6 +214,7 @@ public class ClearMessagesDialog extends DialogBase {
         }
         this.QueueManagerNameLabel.setText(queueManagerName);
         this.QueueNameLabel.setText(selectedObject.ObjectName);   
+        this.ForceCheckBox.setVisible(false);
         this.StringFilterTextField.setVisible(false);
         this.StringFilterTextField.setText("");
         this.StringFilterLabel.setVisible(false);
@@ -221,8 +223,6 @@ public class ClearMessagesDialog extends DialogBase {
             String tip = "Not available through an intermediate queue manager";
             this.MQGETRadioButton.setEnabled(false);
             this.MQGETRadioButton.setToolTipText(tip);
-            this.ForceRadioButton.setEnabled(false);
-            this.ForceRadioButton.setToolTipText(tip);
             this.ClearCommandRadioButton.setSelected(true);
         }
     }
@@ -245,11 +245,7 @@ public class ClearMessagesDialog extends DialogBase {
        }
        else if(MQGETRadioButton.isSelected()){
             String stringFilter = this.StringFilterTextField.getText();
-            destoryMessagePerform(ParentJFrame, false ,queueManager, selectedObject, false, stringFilter);
-       }
-       else if(ForceRadioButton.isSelected()){
-            String stringFilter = this.StringFilterTextField.getText();
-            destoryMessagePerform(ParentJFrame, false ,queueManager, selectedObject, true, stringFilter);
+            destoryMessagePerform(ParentJFrame, false ,queueManager, selectedObject, ForceCheckBox.isSelected(), stringFilter);
        }
        else{
            JOptionPane.showMessageDialog(this, "Please select an option");
@@ -258,10 +254,13 @@ public class ClearMessagesDialog extends DialogBase {
 
     private void ClearCommandRadioButtonStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_ClearCommandRadioButtonStateChanged
         if(ClearCommandRadioButton.isSelected()){
+            this.ForceCheckBox.setVisible(false);
+            this.ForceCheckBox.setSelected(false);
             this.StringFilterTextField.setVisible(false);
             this.StringFilterTextField.setText("");
             this.StringFilterLabel.setVisible(false);
         } else{
+            this.ForceCheckBox.setVisible(true);
             this.StringFilterTextField.setVisible(true);
             this.StringFilterLabel.setVisible(true);            
         }
@@ -286,7 +285,7 @@ public class ClearMessagesDialog extends DialogBase {
     private javax.swing.ButtonGroup ClearButtonGroup;
     private javax.swing.JRadioButton ClearCommandRadioButton;
     private javax.swing.JButton CloseButton;
-    private javax.swing.JRadioButton ForceRadioButton;
+    private javax.swing.JCheckBox ForceCheckBox;
     private javax.swing.JRadioButton MQGETRadioButton;
     private javax.swing.JLabel QueueManagerNameLabel;
     private javax.swing.JLabel QueueNameLabel;

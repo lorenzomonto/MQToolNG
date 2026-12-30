@@ -73,6 +73,7 @@ public class MQConnection {
                 properties.put("securityExit", new SecurityExit(null, null)); //for MQ ver < 7
                 queueManager = new MQQueueManager(connectionDetail.ConnectedQueueManager(), properties);
             }
+            connectionProperties.put(queueManager, properties);
             if(connectionDetail.IsRemote()){
                 remoteTargets.put(queueManager, connectionDetail.QueueManager.trim());
                 checkRemoteAnswers(queueManager, connectionDetail);
@@ -99,6 +100,18 @@ public class MQConnection {
             throw ex;
         }
     }   
+
+    // What each connection was opened with, only while it is connected
+    private static final Map<MQQueueManager, Properties> connectionProperties = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * Another connection to the same queue manager, as the same user, to work in parallel with this one; the caller
+     * disconnects it. It does not depend on what is selected or was edited since. Null when this one is disconnected.
+     */
+    public static MQQueueManager OpenAnother(MQQueueManager queueManager) throws MQException{
+        Properties properties = connectionProperties.get(queueManager);
+        return properties == null ? null : new MQQueueManager(queueManager.getName(), (Properties) properties.clone());
+    }
 
     // Connections to an intermediate queue manager that administer another one, with its name
     private static final Map<MQQueueManager, String> remoteTargets = Collections.synchronizedMap(new WeakHashMap<>());
@@ -153,6 +166,7 @@ public class MQConnection {
             return;
         }
         PCFAgentPool.ReleaseAll(queueManager);
+        connectionProperties.remove(queueManager);
         if(!queueManager.isConnected()){
             return;
         }

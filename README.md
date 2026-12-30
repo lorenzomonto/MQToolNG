@@ -146,6 +146,11 @@ QMGR STATUS, LISTENER STATUS, CHANNEL STATUS, the queue list and CHLAUTH (`MQApi
   Total length and data length stay those of the whole message (`MQUtility.DataLength`).
 - The queue manager page sends its 7 commands at once and reads the replies together
   (`ReadAheadPCFMessageAgent.SendAll`): 70 ms instead of 620 ms on a link with 40 ms round trip.
+- Messages are removed without reading their data, in units of work and by up to 8 connections at the same
+  time; when a queue is cleared, the messages that are not persistent are also read ahead
+  (`MQApi/Utilities/MessageRemover`). Clearing 500 messages on a link with 20 ms round trip takes 0.6 s
+  (2.1 s if persistent) instead of 11 s. A removal can be stopped: the messages already taken are removed,
+  the others stay on the queue.
 
 ## Support the project
 

@@ -8,12 +8,12 @@ package MQApi.Utilities;
 import MQApi.Connection.MQConnection;
 import MQApi.Logs.LogWriter;
 import MQApi.Models.MQMessageIdModel;
+import MQApi.Models.RemovedMessages;
 import MQApi.PCF.MQPCF;
 import MQApi.QueryModel.MQMessageListResult;
 import MQApi.QueryModel.MQMessageListResult.MessageDetailModel;
 import UI.Dialogs.MessageEditDialog;
 import UI.Helpers.DateTimeHelper;
-import UI.Helpers.TreeHelper;
 import com.ibm.mq.MQException;
 import com.ibm.mq.MQGetMessageOptions;
 import com.ibm.mq.MQMessage;
@@ -54,6 +54,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.*;
+import java.util.function.BooleanSupplier;
 import javax.swing.JProgressBar;
 
 /**
@@ -371,285 +372,128 @@ public class MQUtility {
         }
     }
 
-    public static void ComsumeMessagesThread(MQQueueManager queueManager, String queueName, boolean forceOpenGet, boolean isAlias, Observer observer){
-        MQQueue queue = null;
-        try {
-            int openQueueOptions;
-            
-            if(isAlias){
-                queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-            }
-            openQueueOptions = forceOpenGet == true? CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED | CMQC.MQOO_SET : CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED;
-            queue = queueManager.accessQueue(queueName, openQueueOptions);
-            boolean isGetOpen = queue.getInhibitGet() == MQConstants.MQQA_GET_ALLOWED;
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_ALLOWED);
-            }
-            MQGetMessageOptions options = new MQGetMessageOptions();
-            MQMessage message = new MQMessage();
-            options.matchOptions = MQConstants.MQMO_NONE;
-            options.options = CMQC.MQGMO_ACCEPT_TRUNCATED_MSG;
-            while(true){               
-                try{
-                    queue.get(message, options, 1);
-                }
-                catch(MQException ex){
-                    if(ex.getReason() == MQConstants.MQRC_TRUNCATED_MSG_ACCEPTED){  
-                        observer.Action();
-                        continue;
-                    }  
-                    else if(ex.getReason() == MQConstants.MQRC_NO_MSG_AVAILABLE){
-                        break;
-                    }
-                    else{ 
-                        LogWriter.WriteToLog("MQUtility", "ComsumeAllMessages",ex);
-                        throw ex;
-                    }
-                }               
-            }
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_INHIBITED);
-            }
-            closeQueue(queue);      
-        } catch (MQException ex) {
-            LogWriter.WriteToLog("MQUtility", "ComsumeAllMessages",ex);     
-            closeQueue(queue);
-        }  
-    }
-    public static void ComsumeAllMessagesMultiThread(MQQueueManager queueManager, String queueName, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias) throws MQException{
-        MQQueue queue = null;
-        try{
-            int openQueueOptions;
-            if(isAlias){
-                queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-            }
-            openQueueOptions = forceOpenGet == true? CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED | CMQC.MQOO_SET : CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED;
-            queue = queueManager.accessQueue(queueName, openQueueOptions);
-            final int queueDepth = queue.getCurrentDepth();
-            Processed processed = new Processed();
-            processed.MessageDeleted = 0;
-            ThreadFinish thread1Finish = new ThreadFinish();
-            thread1Finish.IsFinish = false;
-            ThreadFinish thread2Finish = new ThreadFinish();
-            thread2Finish.IsFinish = false;
-            ThreadFinish thread3Finish = new ThreadFinish();
-            thread3Finish.IsFinish = false;
-            ThreadFinish thread4Finish = new ThreadFinish();
-            thread4Finish.IsFinish = false;
-            
-            MQQueueManager queueManager1 = MQConnection.GetMQQueueManager(TreeHelper.GetCurrentConnectionDetail(null));
-            MQQueueManager queueManager2 = MQConnection.GetMQQueueManager(TreeHelper.GetCurrentConnectionDetail(null));
-            MQQueueManager queueManager3 = MQConnection.GetMQQueueManager(TreeHelper.GetCurrentConnectionDetail(null));
-            MQQueueManager queueManager4 = MQConnection.GetMQQueueManager(TreeHelper.GetCurrentConnectionDetail(null));
-            
-            ObserverTask observerTask1 = new ObserverTask(progressBar,queueDepth, processed);
-            ConsumeTask task1 = new ConsumeTask(queueManager1, queueName, forceOpenGet, isAlias, observerTask1, thread1Finish);
-            Thread thread1 = new Thread(task1);
-            
-            ObserverTask observerTask2 = new ObserverTask(progressBar,queueDepth, processed);
-            ConsumeTask task2 = new ConsumeTask(queueManager2, queueName, forceOpenGet, isAlias, observerTask2, thread2Finish);
-            Thread thread2 = new Thread(task2);
-  
-            ObserverTask observerTask3 = new ObserverTask(progressBar,queueDepth, processed);
-            ConsumeTask task3 = new ConsumeTask(queueManager3, queueName, forceOpenGet, isAlias, observerTask3, thread3Finish);
-            Thread thread3 = new Thread(task3);
-            
-            ObserverTask observerTask4 = new ObserverTask(progressBar,queueDepth, processed);
-            ConsumeTask task4 = new ConsumeTask(queueManager4, queueName, forceOpenGet, isAlias, observerTask4, thread4Finish);
-            Thread thread4 = new Thread(task4);
-            
-            thread1.start();
-            thread2.start();
-            thread3.start();
-            thread4.start();
-            
-            while(true){
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException ex) {
-                    
-                }
-                if(thread1Finish.IsFinish && thread2Finish.IsFinish && thread3Finish.IsFinish && thread4Finish.IsFinish){
-                    progressBar.setValue(100);
-                    LogWriter.WriteActivityToLog("MQUtility (ComsumeAllMessagesMultiThread) : Removed " + processed.MessageDeleted + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
-                    break;
-                }
-            }
-        }
-        catch (MQException ex){
-            ComsumeAllMessages(queueManager, queueName, progressBar, forceOpenGet, isAlias);
-        }
-    }
-    public static void ComsumeAllMessages(MQQueueManager queueManager, String queueName, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias) throws MQException{
-        MQQueue queue = null;
-        int removedMsgCount = 0;
-        try {
-            int openQueueOptions;
-            
-            if(isAlias){
-                queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-            }
-            openQueueOptions = forceOpenGet == true? CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED | CMQC.MQOO_SET : CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED;
-            queue = queueManager.accessQueue(queueName, openQueueOptions);
-            boolean isGetOpen = queue.getInhibitGet() == MQConstants.MQQA_GET_ALLOWED;
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_ALLOWED);
-            }
-            int queueDepth = queue.getCurrentDepth();
-            int index = queueDepth;
-            MQGetMessageOptions options = new MQGetMessageOptions();
-            MQMessage message = new MQMessage();
-            options.matchOptions = MQConstants.MQMO_NONE;
-            options.options = CMQC.MQGMO_ACCEPT_TRUNCATED_MSG;
-            while(index > 0){               
-                try{
-                    index--;
-                    if(progressBar != null){
-                        int value = ((queueDepth - index)*100)/queueDepth;
-                        progressBar.setValue(value);
-                    }
-                    queue.get(message, options, 1);
-                }
-                catch(MQException ex){
-                    if(ex.getReason() == MQConstants.MQRC_TRUNCATED_MSG_ACCEPTED){       
-                        removedMsgCount++;                 
-                        continue;
-                    }  
-                    else if(ex.getReason() == MQConstants.MQRC_NO_MSG_AVAILABLE){
-                        break;
-                    }
-                    else{
-                        LogWriter.WriteToLog("MQUtility", "ComsumeAllMessages", ex);
-                        throw ex;
-                    }
-                }               
-            }
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_INHIBITED);
-            }
-            closeQueue(queue);
-            LogWriter.WriteActivityToLog("MQUtility (ComsumeAllMessages) : Removed " + removedMsgCount + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
-            if(progressBar != null){
-                progressBar.setValue(100);
-            }
-        } catch (MQException ex) {
-            LogWriter.WriteToLog("MQUtility", "ComsumeAllMessages",ex);
-            LogWriter.WriteActivityToLog("MQUtility (ComsumeAllMessages) : Removed " + removedMsgCount + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
-            closeQueue(queue);
-            throw ex;
-        }
-    }
-    public static void ComsumeAllMessagesWithFilter(MQQueueManager queueManager, String queueName, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias, String stringfilter) throws MQException{
-        MQQueue queue = null;
-        int removedMsgCount = 0;
-        try {
-            int openQueueOptions;
-            
-            if(isAlias){
-                queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-            }
-            openQueueOptions = forceOpenGet == true? CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED | CMQC.MQOO_SET : CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED;
-            queue = queueManager.accessQueue(queueName, openQueueOptions);
-            int queueDepth = queue.getCurrentDepth();
-            int index = queueDepth;
-            MQGetMessageOptions options = new MQGetMessageOptions();
-            MQMessage message = new MQMessage();
-            options.matchOptions = MQConstants.MQMO_NONE;
-            options.options = CMQC.MQGMO_BROWSE_NEXT;
-            ArrayList<MQMessageIdModel> ids = new ArrayList<MQMessageIdModel>();
-            if(progressBar != null){
-                progressBar.setValue(0);
-            }
-            while(index > 0){               
-                try{
-                    index--;
-                    options.options = CMQC.MQGMO_BROWSE_NEXT;
-                    queue.get(message, options);
-                    String content = message.readStringOfByteLength(message.getDataLength());
-                    if(content.contains(stringfilter)){
-                        resetMessage(message);
-                        options.options = CMQC.MQGMO_MSG_UNDER_CURSOR;
-                        queue.get(message, options);
-                        removedMsgCount++;
-                    }
-                    resetMessage(message);
-                }
-                 catch (IOException ex) {
-                    Logger.getLogger(MQUtility.class.getName()).log(Level.SEVERE, null, ex);
-                }               
-            }
-            closeQueue(queue);
-            ComsumeSelectedMessages(queueManager, queueName, ids, progressBar, forceOpenGet, isAlias);
-        } catch (MQException ex) {
-            LogWriter.WriteToLog("MQUtility", "ComsumeAllMessages",ex);
-            closeQueue(queue);
-            throw ex;
-        }
-        if(progressBar != null){
-            progressBar.setValue(100);
-        }
-        LogWriter.WriteToLog("MQUtility (ComsumeAllMessagesWithFilter) : Removed " + removedMsgCount + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
-    }    
-    public static void ComsumeSelectedMessages(MQQueueManager queueManager, String queueName, MQMessageIdModel id) throws MQException{
-        ArrayList<MQMessageIdModel> ids = new ArrayList<MQMessageIdModel>();
-        ids.add(id);
-        queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-        ComsumeSelectedMessages(queueManager, queueName, ids, null, false, false);
-    }
-    public static void ComsumeSelectedMessages(MQQueueManager queueManager, String queueName, ArrayList<MQMessageIdModel>ids, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias) throws MQException {
-        MQQueue queue = null;
-        int removedMsgCount = 0;
-        try {
-            int openQueueOptions;
-            if(isAlias){
-                queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
-            }
-            openQueueOptions = forceOpenGet == true? CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED | CMQC.MQOO_SET : CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE | CMQC.MQOO_INPUT_SHARED;
-            queue = queueManager.accessQueue(queueName, openQueueOptions);
-            boolean isGetOpen = queue.getInhibitGet() == MQConstants.MQQA_GET_ALLOWED;
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_ALLOWED);
-            }
-            int i = 1;
-            MQMessage message = new MQMessage();
-            MQGetMessageOptions options = new MQGetMessageOptions();
-            for(MQMessageIdModel id : ids){
-                options.options = CMQC.MQGMO_ACCEPT_TRUNCATED_MSG;
+    // Removals of messages: once stopped is true they end, and the messages not removed yet stay on the queue
 
-                if(progressBar != null){
-                    int value = i*100/ids.size();
-                    progressBar.setValue(value);
-                }
-                i++;
+    public static RemovedMessages ComsumeAllMessages(MQQueueManager queueManager, String queueName, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias, BooleanSupplier stopped) throws MQException{
+        return removeMessages("ComsumeAllMessages", queueManager, queueName, progressBar, 0, forceOpenGet, isAlias, stopped, (remover, name) ->
+                remover.RemoveAll(depthOf(queueManager, name)));
+    }
+
+    public static RemovedMessages ComsumeAllMessagesWithFilter(MQQueueManager queueManager, String queueName, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias, String stringfilter, BooleanSupplier stopped) throws MQException{
+        return removeMessages("ComsumeAllMessagesWithFilter", queueManager, queueName, progressBar, 50, forceOpenGet, isAlias, stopped, (remover, name) -> {
+            List<MQMessageIdModel> found = messagesWith(queueManager, name, stringfilter, progressBar, 50, stopped);
+            if(!stopped.getAsBoolean()){
+                remover.Remove(found);
+            }
+        });
+    }
+
+    public static RemovedMessages ComsumeSelectedMessages(MQQueueManager queueManager, String queueName, ArrayList<MQMessageIdModel>ids, JProgressBar progressBar, boolean forceOpenGet, boolean isAlias, BooleanSupplier stopped) throws MQException {
+        return removeMessages("ComsumeSelectedMessages", queueManager, queueName, progressBar, 0, forceOpenGet, isAlias, stopped, (remover, name) ->
+                remover.Remove(ids));
+    }
+
+    private interface Removal{
+        void Run(MessageRemover remover, String queueName) throws MQException;
+    }
+
+    // Runs the removal, with the gets allowed in the meantime when forceOpenGet is true, and logs how many messages it removed
+    private static RemovedMessages removeMessages(String action, MQQueueManager queueManager, String queueName, JProgressBar progressBar, int progressFrom, boolean forceOpenGet, boolean isAlias, BooleanSupplier stopped, Removal removal) throws MQException{
+        if(isAlias){
+            queueName = MQPCF.ResolveAliasBaseQueueName(queueManager, queueName);
+        }
+        MessageRemover remover = new MessageRemover(queueManager, queueName, progressBar, progressFrom, stopped);
+        MQQueue inhibited = null;
+        try{
+            if(forceOpenGet){
+                MQQueue queue = queueManager.accessQueue(queueName, CMQC.MQOO_INQUIRE | CMQC.MQOO_SET);
                 try{
-                    getSelectedMessage(queue, message, options, id, 1);
+                    if(queue.getInhibitGet() != MQConstants.MQQA_GET_ALLOWED){
+                        queue.setInhibitGet(MQConstants.MQQA_GET_ALLOWED);
+                        inhibited = queue;
+                    }
                 }
-                catch(MQException ex){
-                    if(ex.getReason() == MQConstants.MQRC_TRUNCATED_MSG_ACCEPTED || ex.getReason() == MQConstants.MQRC_NO_MSG_AVAILABLE){
-                        removedMsgCount++;
-                        continue;
-                    }   
-                    else{
-                        throw ex;
+                finally{
+                    if(inhibited == null){
+                        closeQueue(queue);
                     }
                 }
             }
-            if(forceOpenGet == true && isGetOpen == false){
-                queue.setInhibitGet(MQConstants.MQQA_GET_INHIBITED);
+            try{
+                removal.Run(remover, queueName);
             }
-            closeQueue(queue);
-            if(progressBar != null){
+            finally{
+                if(inhibited != null){
+                    try{
+                        inhibited.setInhibitGet(MQConstants.MQQA_GET_INHIBITED);
+                    }
+                    finally{
+                        closeQueue(inhibited);
+                    }
+                }
+            }
+            RemovedMessages result = remover.Result();
+            if(progressBar != null && !result.Stopped()){
                 progressBar.setValue(100);
-                LogWriter.WriteActivityToLog("MQUtility (ComsumeSelectedMessages) : Removed " + removedMsgCount + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
             }
-        } catch (MQException ex) {
-            LogWriter.WriteToLog("MQUtility", "ComsumeSelectedMessages",ex);
-            LogWriter.WriteActivityToLog("MQUtility (ComsumeSelectedMessages) : Removed " + removedMsgCount + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
-            closeQueue(queue);
+            return result;
+        }
+        catch(MQException ex){
+            LogWriter.WriteToLog("MQUtility", action, ex);
             throw ex;
         }
+        finally{
+            LogWriter.WriteActivityToLog("MQUtility (" + action + ") : Removed " + remover.Removed() + " msgs from " + queueName + "(" + MQApi.Connection.MQConnection.QueueManagerName(queueManager) + ")");
+        }
     }
-    
+
+    private static int depthOf(MQQueueManager queueManager, String queueName) throws MQException{
+        MQQueue queue = queueManager.accessQueue(queueName, CMQC.MQOO_INQUIRE);
+        try{
+            return queue.getCurrentDepth();
+        }
+        finally{
+            closeQueue(queue);
+        }
+    }
+
+    // The messages of the queue whose data contains the text (the ones found so far when stopped)
+    private static List<MQMessageIdModel> messagesWith(MQQueueManager queueManager, String queueName, String text, JProgressBar progressBar, int progressTo, BooleanSupplier stopped) throws MQException{
+        List<MQMessageIdModel> found = new ArrayList<>();
+        MQQueue queue = openToBrowse(queueManager, queueName);
+        try{
+            int queueDepth = queue.getCurrentDepth();
+            MQGetMessageOptions options = new MQGetMessageOptions();
+            options.options = CMQC.MQGMO_BROWSE_NEXT;
+            options.matchOptions = CMQC.MQMO_NONE;
+            for(int read = 1; read <= queueDepth && !stopped.getAsBoolean(); read++){
+                MQMessage message = new MQMessage();
+                try{
+                    queue.get(message, options);
+                }
+                catch(MQException ex){
+                    if(ex.getReason() == MQConstants.MQRC_NO_MSG_AVAILABLE){
+                        break;
+                    }
+                    throw ex;
+                }
+                try{
+                    if(message.readStringOfByteLength(message.getDataLength()).contains(text)){
+                        found.add(idOf(message, options));
+                    }
+                }
+                catch(IOException ex){
+                    LogWriter.WriteToLog("MQUtility", "messagesWith (message not readable as text, kept)", ex);
+                }
+                progress(progressBar, 0, progressTo, read, queueDepth);
+            }
+        }
+        finally{
+            closeQueue(queue);
+        }
+        return found;
+    }
+
     public static String getMQReturnMessage(int compCode, int reason){
             String msg = MQConstants.lookupCompCode(compCode) + " : (" + MQConstants.lookupReasonCode(reason) +" )";
             msg = msg.replace("_", " ");
@@ -745,7 +589,7 @@ public class MQUtility {
         }
         try{
             if(removeAfter){
-                removeSaved(queueManager, queue, saved, progressBar);
+                removeSaved(queueManager, queueName, saved, progressBar);
             }
         }
         finally{
@@ -758,49 +602,17 @@ public class MQUtility {
     }
 
     // Removes the saved messages in units of work; the file already contains all of them
-    private static void removeSaved(MQQueueManager queueManager, MQQueue queue, List<MQMessageIdModel> saved, JProgressBar progressBar) throws Exception{
-        int removed = 0;
-        synchronized(UnitOfWork.Lock(queueManager)){
-            int pending = 0;
-            int batch = UnitOfWork.BATCH;
-            try{
-                for(MQMessageIdModel id : saved){
-                    boolean taken;
-                    try{
-                        taken = removeUnderSyncpoint(queue, id);
-                    }
-                    catch(MQException ex){
-                        if(ex.getReason() != MQConstants.MQRC_SYNCPOINT_LIMIT_REACHED || pending == 0){
-                            throw ex;
-                        }
-                        // MAXUMSGS of the queue manager is lower than BATCH: units of work of this size
-                        queueManager.commit();
-                        removed += pending;
-                        batch = pending;
-                        pending = 0;
-                        taken = removeUnderSyncpoint(queue, id);
-                    }
-                    if(taken){
-                        pending++;
-                    }
-                    if(pending == batch){
-                        queueManager.commit();
-                        removed += pending;
-                        pending = 0;
-                    }
-                    progress(progressBar, 50, 100, removed + pending, saved.size());
-                }
-                queueManager.commit();
-                removed += pending;
-            }
-            catch(MQException ex){
-                LogWriter.WriteToLog("MQUtility", "BackupMessageToFile (remove)", ex);
-                UnitOfWork.Backout(queueManager);
-                throw new Exception("All " + saved.size() + " messages are in the file, but only " + removed
-                        + " were removed from the queue, the others are still on it: " + getMQReturnMessage(ex.getCompCode(), ex.getReason()));
-            }
+    private static void removeSaved(MQQueueManager queueManager, String queueName, List<MQMessageIdModel> saved, JProgressBar progressBar) throws Exception{
+        MessageRemover remover = new MessageRemover(queueManager, queueName, progressBar, 50, () -> false);
+        try{
+            remover.Remove(saved);
         }
-        LogWriter.WriteActivityToLog("MQUtility (BackupMessageToFile) : Removed " + removed + " msgs after saving them");
+        catch(MQException ex){
+            LogWriter.WriteToLog("MQUtility", "BackupMessageToFile (remove)", ex);
+            throw new Exception("All " + saved.size() + " messages are in the file, but only " + remover.Removed()
+                    + " were removed from the queue, the others are still on it: " + getMQReturnMessage(ex.getCompCode(), ex.getReason()));
+        }
+        LogWriter.WriteActivityToLog("MQUtility (BackupMessageToFile) : Removed " + remover.Removed() + " msgs after saving them");
     }
     
     public static void SaveMessageContentToFile(MQQueueManager queueManager, String queueName, String filePath, JProgressBar progressBar, ArrayList<MQMessageIdModel>ids) throws Exception{
@@ -1614,7 +1426,7 @@ public class MQUtility {
      * themselves). Without a token, or when the queue manager does not accept it, the first message with
      * the two ids is used. Afterwards the options match the ids of the message object, as before.
      */
-    private static void getSelectedMessage(MQQueue queue, MQMessage message, MQGetMessageOptions options, MQMessageIdModel id, Integer maxSize) throws MQException{
+    static void getSelectedMessage(MQQueue queue, MQMessage message, MQGetMessageOptions options, MQMessageIdModel id, Integer maxSize) throws MQException{
         int getOptions = options.options;
         try{
             if(id.MessageToken != null){

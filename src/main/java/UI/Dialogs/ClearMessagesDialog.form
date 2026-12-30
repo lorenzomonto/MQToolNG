@@ -145,7 +145,10 @@
                           <Group type="103" groupAlignment="0" attributes="0">
                               <Component id="ClearCommandRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
                               <Component id="MQGETRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
-                              <Component id="ForceRadioButton" alignment="0" min="-2" max="-2" attributes="0"/>
+                              <Group type="102" alignment="0" attributes="0">
+                                  <EmptySpace min="-2" pref="21" max="-2" attributes="0"/>
+                                  <Component id="ForceCheckBox" min="-2" max="-2" attributes="0"/>
+                              </Group>
                           </Group>
                           <EmptySpace min="0" pref="0" max="32767" attributes="0"/>
                       </Group>
@@ -162,7 +165,7 @@
                   <EmptySpace type="unrelated" max="-2" attributes="0"/>
                   <Component id="MQGETRadioButton" min="-2" max="-2" attributes="0"/>
                   <EmptySpace type="unrelated" max="-2" attributes="0"/>
-                  <Component id="ForceRadioButton" min="-2" max="-2" attributes="0"/>
+                  <Component id="ForceCheckBox" min="-2" max="-2" attributes="0"/>
                   <EmptySpace type="unrelated" max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="3" attributes="0">
                       <Component id="StringFilterLabel" alignment="3" min="-2" max="-2" attributes="0"/>
@@ -194,12 +197,9 @@
             <Property name="text" type="java.lang.String" value="Queue will be cleared using MQGET API calls"/>
           </Properties>
         </Component>
-        <Component class="javax.swing.JRadioButton" name="ForceRadioButton">
+        <Component class="javax.swing.JCheckBox" name="ForceCheckBox">
           <Properties>
-            <Property name="buttonGroup" type="javax.swing.ButtonGroup" editor="org.netbeans.modules.form.RADComponent$ButtonGroupPropertyEditor">
-              <ComponentRef name="ClearButtonGroup"/>
-            </Property>
-            <Property name="text" type="java.lang.String" value="Queue will be cleared by force (open get follow by MQGET calls)"/>
+            <Property name="text" type="java.lang.String" value="Force: allow get on the queue while clearing, if it is inhibited"/>
           </Properties>
         </Component>
         <Component class="javax.swing.JLabel" name="StringFilterLabel">

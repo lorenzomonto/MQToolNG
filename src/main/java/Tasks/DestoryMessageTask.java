@@ -6,6 +6,7 @@
 package Tasks;
 
 import MQApi.Models.MQMessageIdModel;
+import MQApi.Models.RemovedMessages;
 import MQApi.Utilities.MQUtility;
 import com.ibm.mq.MQException;
 import com.ibm.mq.MQQueueManager;
@@ -33,9 +34,9 @@ public class DestoryMessageTask extends TaskBase {
     boolean isRemoveAllMessages;
     ArrayList<MQMessageIdModel> ids;
     String stringFilter;
-    boolean isMultiThread;
+    private volatile RemovedMessages result;
     
-    public DestoryMessageTask(MQQueueManager queueManager, String queueName, JProgressBar progressBar, Component parent, boolean openGet, boolean isAlias, String stringFilter, boolean isMultiThread){
+    public DestoryMessageTask(MQQueueManager queueManager, String queueName, JProgressBar progressBar, Component parent, boolean openGet, boolean isAlias, String stringFilter){
         this.queueManager = queueManager;
         this.queueName = queueName;
         this.progressBar = progressBar;
@@ -44,7 +45,6 @@ public class DestoryMessageTask extends TaskBase {
         this.isAlias = isAlias;
         this.isRemoveAllMessages = true;
         this.stringFilter = stringFilter;
-        this.isMultiThread = isMultiThread;
     }
     
     public DestoryMessageTask(MQQueueManager queueManager, String queueName, JProgressBar progressBar, Component parent, ArrayList<MQMessageIdModel> ids, boolean openGet, boolean isAlias,String stringFilter){
@@ -64,23 +64,23 @@ public class DestoryMessageTask extends TaskBase {
         destoryMessage();
     }
     
+    /** What was removed, once the task has ended without errors. */
+    public RemovedMessages Result(){
+        return result;
+    }
+
     private void destoryMessage(){
         try {
             if(isRemoveAllMessages){
                 if(stringFilter != null && !stringFilter.isEmpty()){
-                    MQUtility.ComsumeAllMessagesWithFilter(queueManager, queueName, progressBar, openGet,isAlias,stringFilter);
+                    result = MQUtility.ComsumeAllMessagesWithFilter(queueManager, queueName, progressBar, openGet,isAlias,stringFilter, () -> stopTask);
                 }
                 else{
-                    if(this.isMultiThread){
-                        MQUtility.ComsumeAllMessagesMultiThread(queueManager, queueName, progressBar, openGet,isAlias);
-                    }
-                    else{
-                        MQUtility.ComsumeAllMessages(queueManager, queueName, progressBar, openGet,isAlias);
-                    }
+                    result = MQUtility.ComsumeAllMessages(queueManager, queueName, progressBar, openGet,isAlias, () -> stopTask);
                 }
             }
             else{
-                MQUtility.ComsumeSelectedMessages(queueManager, queueName, ids, progressBar, openGet, isAlias);
+                result = MQUtility.ComsumeSelectedMessages(queueManager, queueName, ids, progressBar, openGet, isAlias, () -> stopTask);
             }
             FireActionSuccessEvent();
         } catch (MQException ex) {

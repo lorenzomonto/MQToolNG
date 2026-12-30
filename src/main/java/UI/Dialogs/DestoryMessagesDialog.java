@@ -9,6 +9,7 @@ import MQApi.Enums.LogType;
 import MQApi.Enums.QueueType;
 import MQApi.Logs.LogWriter;
 import MQApi.Models.MQMessageIdModel;
+import MQApi.Models.RemovedMessages;
 import MQApi.Utilities.MQUtility;
 import Tasks.DestoryMessageTask;
 import UI.Helpers.IconManager;
@@ -38,6 +39,7 @@ public class DestoryMessagesDialog extends DialogBase {
     ArrayList<MQMessageIdModel> ids;
     Component component = this;
     String stringFilter;
+    private DestoryMessageTask runningTask;
     public DestoryMessagesDialog(java.awt.Frame parent, boolean modal, MQQueueManager queueManager, TableListObject selectedObject, boolean forceOpenGet, String stringFilter) {       
         super(parent, modal,queueManager,selectedObject);
         initComponents();      
@@ -64,7 +66,6 @@ public class DestoryMessagesDialog extends DialogBase {
         StateLabel = new javax.swing.JLabel();
         ClearButton = new javax.swing.JButton();
         CancelButton = new javax.swing.JButton();
-        MultiThreadCheckBox = new javax.swing.JCheckBox();
 
         setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
         setPreferredSize(new java.awt.Dimension(500, 150));
@@ -88,8 +89,6 @@ public class DestoryMessagesDialog extends DialogBase {
             }
         });
 
-        MultiThreadCheckBox.setText("Use multi-thread");
-
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
         getContentPane().setLayout(layout);
         layout.setHorizontalGroup(
@@ -103,8 +102,6 @@ public class DestoryMessagesDialog extends DialogBase {
                         .addGap(0, 0, Short.MAX_VALUE))
                     .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
                         .addGap(0, 0, Short.MAX_VALUE)
-                        .addComponent(MultiThreadCheckBox)
-                        .addGap(18, 18, 18)
                         .addComponent(ClearButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(18, 18, 18)
                         .addComponent(CancelButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
@@ -120,8 +117,7 @@ public class DestoryMessagesDialog extends DialogBase {
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(ClearButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(CancelButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(MultiThreadCheckBox))
+                    .addComponent(CancelButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
@@ -129,16 +125,21 @@ public class DestoryMessagesDialog extends DialogBase {
     }// </editor-fold>//GEN-END:initComponents
 
     private void CancelButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_CancelButtonActionPerformed
+        if(runningTask != null){
+            runningTask.StopTask();
+            this.CancelButton.setEnabled(false);
+            this.StateLabel.setText("Stopping...");
+            return;
+        }
         Close();
     }//GEN-LAST:event_CancelButtonActionPerformed
 
     private void ClearButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ClearButtonActionPerformed
-        toggleButtons(false);
         boolean isAlias = (QueueType)selectedObject.Type == QueueType.Alias;
-        DestoryMessageTask task;
+        final DestoryMessageTask task;
         final String successMessage = isDeleteAllMessages? "The queue has been cleared of messages" : "The selected messages have been deleted";
         if(isDeleteAllMessages){
-            task = new DestoryMessageTask(queueManager, selectedObject.ObjectName, ClearMessageProgressBar, component, forceOpenGet, isAlias, stringFilter, this.MultiThreadCheckBox.isVisible() && this.MultiThreadCheckBox.isSelected());
+            task = new DestoryMessageTask(queueManager, selectedObject.ObjectName, ClearMessageProgressBar, component, forceOpenGet, isAlias, stringFilter);
         }
         else{
             task = new DestoryMessageTask(queueManager, selectedObject.ObjectName, ClearMessageProgressBar, component, ids, forceOpenGet, isAlias, stringFilter);
@@ -146,8 +147,14 @@ public class DestoryMessagesDialog extends DialogBase {
         task.AddTaskActionSuccessListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                JOptionPane.showMessageDialog(component, successMessage, "Success", JOptionPane.INFORMATION_MESSAGE);
-                toggleButtons(true);
+                RemovedMessages result = task.Result();
+                if(result.Stopped()){
+                    JOptionPane.showMessageDialog(component, stoppedMessage(result), "Stopped", JOptionPane.INFORMATION_MESSAGE);
+                }
+                else{
+                    JOptionPane.showMessageDialog(component, successMessage, "Success", JOptionPane.INFORMATION_MESSAGE);
+                }
+                showRunning(null);
                 FireActionEvent();
                 Close();
             }
@@ -155,9 +162,10 @@ public class DestoryMessagesDialog extends DialogBase {
         task.AddTaskActionFailListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                toggleButtons(true);
+                showRunning(null);
             }
         });
+        showRunning(task);
         Thread thread = new Thread(task);
         thread.start();    
         this.StateLabel.setText("Clearing message...");
@@ -179,24 +187,27 @@ public class DestoryMessagesDialog extends DialogBase {
         if(stringFilter != null){
             stringFilter = stringFilter.trim();
         }
-        if(isDeleteAllMessages && !forceOpenGet && (stringFilter == null || stringFilter.isEmpty())){
-            this.MultiThreadCheckBox.setVisible(true);
-        } else{
-            this.MultiThreadCheckBox.setVisible(false);
-        }
     }
     
-    private void toggleButtons(boolean value){
-        this.CancelButton.setEnabled(value);
-        this.ClearButton.setEnabled(value);
-        this.MultiThreadCheckBox.setEnabled(value);
+    // While messages are being removed Cancel becomes Stop; null when the task has ended
+    private void showRunning(DestoryMessageTask task){
+        this.runningTask = task;
+        this.ClearButton.setEnabled(task == null);
+        this.CancelButton.setEnabled(true);
+        this.CancelButton.setText(task == null ? "Cancel" : "Stop");
+    }
+
+    private static String stoppedMessage(RemovedMessages result){
+        if(result.Count() == 0){
+            return "Stopped: no messages were deleted";
+        }
+        return String.format("Stopped: %,d of %,d messages deleted", result.Count(), result.Total());
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton CancelButton;
     private javax.swing.JButton ClearButton;
     private javax.swing.JProgressBar ClearMessageProgressBar;
-    private javax.swing.JCheckBox MultiThreadCheckBox;
     private javax.swing.JLabel StateLabel;
     // End of variables declaration//GEN-END:variables
 }

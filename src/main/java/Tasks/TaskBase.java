@@ -18,7 +18,7 @@ import java.util.ArrayList;
 public abstract class TaskBase implements Runnable, StopableTask {
     ArrayList<ActionListener> ActionSuccessListeners = new ArrayList<ActionListener>();
     ArrayList<ActionListener> ActionFailListeners = new ArrayList<ActionListener>();
-    protected boolean stopTask = false;
+    protected volatile boolean stopTask = false;
     public void AddTaskActionSuccessListener(ActionListener listener){
         ActionSuccessListeners.add(listener);
     }
