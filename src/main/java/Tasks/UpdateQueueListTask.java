@@ -38,7 +38,7 @@ public class UpdateQueueListTask extends UpdateContentTableTaskBase{
         MQQueueListResult result = MQPCF.GetQueueList(queueManagerNoteObject.QueueManager, "*",  null, loadNewData);
         if(stopTask == false){
             if(result.QuerySuccess){
-                TableHelper.UpdateContentTable(this.ContentTable,result.GetFilterDataModels(searchString, showTemp, showSystem)); 
+                TableHelper.UpdateContentTable(this.ContentTable,result.GetFilterDataModels(searchString, showTemp, showSystem), () -> !stopTask); 
                 FireActionSuccessEvent();
             }
             else{

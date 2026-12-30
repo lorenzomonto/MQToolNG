@@ -35,7 +35,7 @@ public class UpdateChannelListTask extends UpdateContentTableTaskBase{
         MQChannelListResult result = MQPCF.GetChannelList(queueManagerNoteObject.QueueManager, "*",  null, loadNewData);
         if(stopTask == false){
             if(result.QuerySuccess){
-                TableHelper.UpdateContentTable(this.ContentTable, result.GetFilterDataModels(searchString, showSystem)); 
+                TableHelper.UpdateContentTable(this.ContentTable, result.GetFilterDataModels(searchString, showSystem), () -> !stopTask); 
                 FireActionSuccessEvent();
             }
             else{

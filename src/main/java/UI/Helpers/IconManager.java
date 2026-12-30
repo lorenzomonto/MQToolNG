@@ -230,6 +230,11 @@ public class IconManager {
         });
     }
 
+    /** A Lucide icon of Resources/Icons in the text color of the current theme, also when the theme changes. */
+    public static Icon InTextColor(String name){
+        return selectedCache.computeIfAbsent(name + "@text", k -> themed(name, FOREGROUND));
+    }
+
     /** Same icon drawn in a single color, e.g. the selection foreground of a selected tree row. */
     public static Icon InColor(Icon icon, Color color){
         if(!(icon instanceof FlatSVGIcon) || color == null){
@@ -245,14 +250,16 @@ public class IconManager {
     }
 
     private static ImageIcon icon(String name, Supplier<Color> color){
-        return cache.computeIfAbsent(name, n -> {
-            FlatSVGIcon icon = new FlatSVGIcon(ICON_PATH + n + ".svg", SIZE, SIZE);
-            icon.setColorFilter(new FlatSVGIcon.ColorFilter(c -> {
-                Color themeColor = color.get();
-                return themeColor != null ? themeColor : c;
-            }));
-            return icon;
-        });
+        return cache.computeIfAbsent(name, n -> themed(n, color));
+    }
+
+    private static FlatSVGIcon themed(String name, Supplier<Color> color){
+        FlatSVGIcon icon = new FlatSVGIcon(ICON_PATH + name + ".svg", SIZE, SIZE);
+        icon.setColorFilter(new FlatSVGIcon.ColorFilter(c -> {
+            Color themeColor = color.get();
+            return themeColor != null ? themeColor : c;
+        }));
+        return icon;
     }
 
     private static ImageIcon appIcon(int size){

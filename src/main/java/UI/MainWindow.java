@@ -155,6 +155,11 @@ public class MainWindow extends javax.swing.JFrame {
     });
     private final javax.swing.JCheckBoxMenuItem checkUpdatesMenuItem = new javax.swing.JCheckBoxMenuItem("Check for updates at startup");
     private final QueueManagerOverviewPanel overviewPanel = new QueueManagerOverviewPanel(new OverviewActions());
+    // Around the scroll pane of the main page
+    private final UI.Misc.LoadingLayer loadingLayer = new UI.Misc.LoadingLayer();
+    // The node whose list is in the table; null when the table is empty
+    private DefaultMutableTreeNode listNode;
+    private boolean listLoading;
     // Counts, badges and quick actions drawn over the queue manager list
     private final UI.Misc.QueueManagerTreeLayer treeLayer = new UI.Misc.QueueManagerTreeLayer(new TreeActions());
     private final javax.swing.JTextField treeFilterField = new javax.swing.JTextField();
@@ -256,7 +261,6 @@ public class MainWindow extends javax.swing.JFrame {
     SearchButton = new javax.swing.JButton();
     SearchTextField = new javax.swing.JTextField();
     jPanel1 = new javax.swing.JPanel();
-    ContentTableProgressBar = new javax.swing.JProgressBar();
     UpdateTimeStampLabel = new javax.swing.JLabel();
     MainMenuBar = new javax.swing.JMenuBar();
     FileMenu = new javax.swing.JMenu();
@@ -536,9 +540,7 @@ public class MainWindow extends javax.swing.JFrame {
 
     jPanel1.setMinimumSize(new java.awt.Dimension(346, 35));
 
-    ContentTableProgressBar.setPreferredSize(new java.awt.Dimension(150, 25));
-
-    UpdateTimeStampLabel.setPreferredSize(new java.awt.Dimension(200, 25));
+    UpdateTimeStampLabel.setPreferredSize(new java.awt.Dimension(320, 25));
 
     javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
     jPanel1.setLayout(jPanel1Layout);
@@ -547,15 +549,13 @@ public class MainWindow extends javax.swing.JFrame {
         .addGroup(jPanel1Layout.createSequentialGroup()
             .addContainerGap()
             .addComponent(UpdateTimeStampLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-            .addComponent(ContentTableProgressBar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
     );
     jPanel1Layout.setVerticalGroup(
         jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
         .addGroup(jPanel1Layout.createSequentialGroup()
             .addGap(5, 5, 5)
             .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                .addComponent(ContentTableProgressBar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addComponent(UpdateTimeStampLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
             .addContainerGap())
     );
@@ -1191,7 +1191,6 @@ public class MainWindow extends javax.swing.JFrame {
         SessionPasswords.SetSaver(() -> XMLHelper.WriteConnectionModelToXml(ConnectionDetailModels, SettingFilePath));
         initQueueManagerSetting();
         
-        this.ContentTableProgressBar.setIndeterminate(true);
         showContentTableLoading(false);
         this.ShowTempObjectToggle.setVisible(false);
         
@@ -1316,9 +1315,9 @@ public class MainWindow extends javax.swing.JFrame {
 
         UpdateTimeStampLabel.putClientProperty(FlatClientProperties.STYLE_CLASS, "small");
         UpdateTimeStampLabel.putClientProperty(FlatClientProperties.STYLE, "foreground: $Label.disabledForeground");
-        ContentTableProgressBar.putClientProperty(FlatClientProperties.STYLE, "arc: 999");
-        ContentTableProgressBar.setPreferredSize(new Dimension(120, 4));
         jScrollPane2.setBorder(BorderFactory.createEmptyBorder());
+        ((javax.swing.GroupLayout) ContentPanel.getLayout()).replace(jScrollPane2, loadingLayer.Layer());
+        loadingLayer.Layer().setView(jScrollPane2);
         ContentTable.putClientProperty(FlatClientProperties.STYLE, "showCellFocusIndicator: false");
         updateContentTitle();
     }
@@ -1400,7 +1399,7 @@ public class MainWindow extends javax.swing.JFrame {
     }
 
     private <T extends javax.swing.AbstractButton> T headerButton(T button, String icon, String tooltip){
-        button.setIcon(IconManager.Named(icon, UIManager.getColor("Label.foreground")));
+        button.setIcon(IconManager.InTextColor(icon));
         button.setToolTipText(tooltip);
         button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
         button.setFocusable(false);
@@ -1471,6 +1470,12 @@ public class MainWindow extends javax.swing.JFrame {
         TreeHelper.RepaintNode(TreeView, node);
     }
 
+    private void clearList(){
+        CurrentUpdateTask = null;
+        listNode = null;
+        TableHelper.ToggleContentTable(ContentTable, false);
+    }
+
     private void showTableView(){
         if(jScrollPane2.getViewport().getView() != ContentTable){
             jScrollPane2.setViewportView(ContentTable);
@@ -1485,7 +1490,7 @@ public class MainWindow extends javax.swing.JFrame {
     /** quiet: an automatic refresh of the page shown, which stays visible while it is read again. */
     private void showQueueManagerOverview(DefaultMutableTreeNode node, boolean quiet){
         resetTimmer();
-        TableHelper.ToggleContentTable(ContentTable, false);
+        clearList();
         showContentTableLoading(false);
         boolean samePage = overviewNode == node && overviewData != null;
         quiet = quiet && samePage;
@@ -1501,7 +1506,12 @@ public class MainWindow extends javax.swing.JFrame {
         TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
         String name = nodeObject.ConnectionDetail.QueueManager;
         if(!nodeObject.IsConnected()){
-            overviewPanel.ShowNotConnected(name, nodeObject.ConnectionDetail.Address());
+            if(nodeObject.Connecting){
+                overviewPanel.ShowConnecting(name);
+            }
+            else{
+                overviewPanel.ShowNotConnected(name, nodeObject.ConnectionDetail.Address());
+            }
             return;
         }
         if(!quiet){
@@ -1805,206 +1815,105 @@ public class MainWindow extends javax.swing.JFrame {
                 showQueueManagerOverview(node, true);
             }
         }
-        else if(!ContentTableProgressBar.isVisible() && RefreshButton.isEnabled()){
-            showTableData(true);
+        else if(!listLoading && RefreshButton.isEnabled()){
+            showTableData(true, true);
         }
     }
 
     private void showTableData(boolean loadNewData){
+        showTableData(loadNewData, false);
+    }
+
+    /** quiet: an automatic refresh, which does not cover the list with the loading message. */
+    private void showTableData(boolean loadNewData, boolean quiet){
         TreePath path = TreeView.getSelectionPath();
         if(path != null){
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
             TreeNodeObject nodeObject = (TreeNodeObject)node.getUserObject();           
+            if(CurrentUpdateTask != null){
+                CurrentUpdateTask.StopTask();
+            }
             if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
                 showQueueManagerOverview(node);
                 return;
             }
+            // The list of another page is not shown while this one loads
+            if(listNode != node){
+                clearList();
+            }
             showTableView();
+            String search = this.activedSearchString;
+            boolean showSystem = ShowSystemObjectToggleButton.isSelected();
             switch(nodeObject.Type){
                 case Queues:{
-                    CurrentUpdateTask = displayQueueList(node, loadNewData);
+                    displayList(node, new UpdateQueueListTask(this, TreeView, ContentTable, node, search, ShowTempObjectToggle.isSelected(), showSystem, loadNewData), loadNewData, quiet);
                     break;
                 }
                 case Channel:{
-                    CurrentUpdateTask = displayChannelList(node, loadNewData);
+                    displayList(node, new UpdateChannelListTask(this, TreeView, ContentTable, node, search, showSystem, loadNewData), loadNewData, quiet);
                     break;
                 }
                 case ChannelAuth:{
-                    CurrentUpdateTask = displayChannelAuthList(node, loadNewData);
+                    displayList(node, new UpdateChannelAuthListTask(this, TreeView, ContentTable, node, search, showSystem, loadNewData), loadNewData, quiet);
                     break;
                 }
                 case Pub:{
-                    CurrentUpdateTask = displayPubList(node, loadNewData);
+                    displayList(node, new UpdatePubListTask(this, TreeView, ContentTable, node, search, showSystem, loadNewData), loadNewData, quiet);
                     break;
                 }
                 case Sub:{
-                    CurrentUpdateTask = displaySubList(node, loadNewData);
+                    displayList(node, new UpdateSubListTask(this, TreeView, ContentTable, node, search, showSystem, loadNewData), loadNewData, quiet);
                     break;
                 }
                 default:{
                     resetTimmer();
-                    TableHelper.ToggleContentTable(ContentTable, false);                   
+                    clearList();
                     showContentTableLoading(false);
                     break;
                 }
             }
         }        
     }
-    
-    private StopableTask displayQueueList(DefaultMutableTreeNode node, boolean loadNewData){
-        final boolean isNewData = loadNewData;
-        resetTimmer();
-        UpdateQueueListTask task = new UpdateQueueListTask(this,TreeView, ContentTable, node, this.activedSearchString, ShowTempObjectToggle.isSelected(), ShowSystemObjectToggleButton.isSelected(),loadNewData);
-        showContentTableLoading(true);
-        this.ShowTempObjectToggle.setVisible(true);
-        task.AddTaskActionSuccessListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if(isNewData){
-                     UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
-                }
-                showContentTableLoading(false);
-            }
-        });
-        task.AddTaskActionFailListener(new ActionListener() {
 
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                showContentTableLoading(false);
-            }
-        });
-        Thread thread = new Thread(task);
-        thread.start();   
-//                    timer.scheduleAtFixedRate(new TimerTask() {
-//                        @Override
-//                        public void run() {
-//                            Thread thread = new Thread(currentUpdateTask);
-//                            thread.start();
-//                        }
-//                    }, 0, 10*1000);    
-        return task;
-    }
-    
-    private StopableTask displayChannelList(DefaultMutableTreeNode node,boolean loadNewData){
-        final boolean isNewData = loadNewData;
+    private void displayList(DefaultMutableTreeNode node, UpdateContentTableTaskBase task, boolean isNewData, boolean quiet){
         resetTimmer();
-        UpdateChannelListTask task = new UpdateChannelListTask(this, TreeView, ContentTable, node, this.activedSearchString, ShowSystemObjectToggleButton.isSelected(),loadNewData);        
+        CurrentUpdateTask = task;
+        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
         showContentTableLoading(true);
-        this.ShowTempObjectToggle.setVisible(false);
-        task.AddTaskActionSuccessListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if(isNewData){
-                     UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
-                }
+        if(!quiet){
+            loadingLayer.Start("Loading " + nodeObject.toString().toLowerCase(java.util.Locale.ROOT) + "…", listNode == node);
+        }
+        this.ShowTempObjectToggle.setVisible(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.Queues);
+        // A task that was replaced meanwhile must not end the loading of the page that replaced it
+        task.AddTaskActionSuccessListener(e -> {
+            if(CurrentUpdateTask != task){
+                return;
+            }
+            listNode = node;
+            if(isNewData){
+                UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
+            }
+            showContentTableLoading(false);
+        });
+        task.AddTaskActionFailListener(e -> {
+            if(CurrentUpdateTask == task){
                 showContentTableLoading(false);
             }
         });
-        task.AddTaskActionFailListener(new ActionListener() {
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                showContentTableLoading(false);
+        new Thread(() -> {
+            try{
+                task.run();
             }
-        });
-        Thread thread = new Thread(task);
-        thread.start();     
-//                    timer.scheduleAtFixedRate(new TimerTask() {
-//                        @Override
-//                        public void run() {
-//                            Thread thread = new Thread(currentUpdateTask);
-//                            thread.start();
-//                        }
-//                    }, 0, 10*1000);   
-        return task;
-    }
-    
-    private StopableTask displayChannelAuthList(DefaultMutableTreeNode node,boolean loadNewData){
-        final boolean isNewData = loadNewData;
-        resetTimmer();
-        UpdateChannelAuthListTask task = new UpdateChannelAuthListTask(this, TreeView, ContentTable, node, this.activedSearchString, ShowSystemObjectToggleButton.isSelected(),loadNewData);        
-        showContentTableLoading(true);
-        this.ShowTempObjectToggle.setVisible(false);
-        task.AddTaskActionSuccessListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if(isNewData){
-                     UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
-                }
-                showContentTableLoading(false);
+            catch(RuntimeException ex){
+                LogWriter.WriteToLog(ex);
+                SwingUtilities.invokeLater(() -> {
+                    if(CurrentUpdateTask == task){
+                        showContentTableLoading(false);
+                        showErrorMessage("The list could not be read: " + ex);
+                    }
+                });
             }
-        });
-        task.AddTaskActionFailListener(new ActionListener() {
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                showContentTableLoading(false);
-            }
-        });
-        Thread thread = new Thread(task);
-        thread.start();     
-//                    timer.scheduleAtFixedRate(new TimerTask() {
-//                        @Override
-//                        public void run() {
-//                            Thread thread = new Thread(currentUpdateTask);
-//                            thread.start();
-//                        }
-//                    }, 0, 10*1000);   
-        return task;
-    }
-  
-    private StopableTask displayPubList(DefaultMutableTreeNode node,boolean loadNewData){
-        final boolean isNewData = loadNewData;
-        resetTimmer();
-        UpdatePubListTask task = new UpdatePubListTask(this, TreeView, ContentTable, node, this.activedSearchString, ShowSystemObjectToggleButton.isSelected(),loadNewData);        
-        showContentTableLoading(true);
-        this.ShowTempObjectToggle.setVisible(false);
-        task.AddTaskActionSuccessListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if(isNewData){
-                     UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
-                }
-                showContentTableLoading(false);
-            }
-        });
-        task.AddTaskActionFailListener(new ActionListener() {
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                showContentTableLoading(false);
-            }
-        });
-        Thread thread = new Thread(task);
-        thread.start();      
-        return task;
-    }
-    
-    private StopableTask displaySubList(DefaultMutableTreeNode node,boolean loadNewData){
-        final boolean isNewData = loadNewData;
-        resetTimmer();
-        UpdateSubListTask task = new UpdateSubListTask(this, TreeView, ContentTable, node, this.activedSearchString, ShowSystemObjectToggleButton.isSelected(),loadNewData);        
-        showContentTableLoading(true);
-        this.ShowTempObjectToggle.setVisible(false);
-        task.AddTaskActionSuccessListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if(isNewData){
-                     UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
-                }
-                showContentTableLoading(false);
-            }
-        });
-        task.AddTaskActionFailListener(new ActionListener() {
-
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                showContentTableLoading(false);
-            }
-        });
-        Thread thread = new Thread(task);
-        thread.start();      
-        return task;
+        }).start();
     }
 
     private void exportProperties(MQObjectType type){
@@ -2319,16 +2228,14 @@ public class MainWindow extends javax.swing.JFrame {
         pendingSearch = null;
         this.SearchTextField.setText(search);
         this.activedSearchString = search;
-        if(CurrentUpdateTask != null){
-            CurrentUpdateTask.StopTask();
-
-        }     
         showTableData(true);
     }    
     
     private void showContentTableLoading(boolean isLoading){
-        this.ContentTableProgressBar.setIndeterminate(isLoading);
-        this.ContentTableProgressBar.setVisible(isLoading);    
+        listLoading = isLoading;
+        if(!isLoading){
+            loadingLayer.Stop();
+        }
         if(TreeHelper.ShowSearchBarForCurrentNote(TreeView) && !isLoading){
             this.RefreshButton.setEnabled(true);
             this.ShowSystemObjectToggleButton.setEnabled(true);
@@ -2385,6 +2292,9 @@ public class MainWindow extends javax.swing.JFrame {
         nodeObject.LastError = null;
         TreeHelper.RepaintNode(TreeView, selectedNode);
         treeLayer.ConnectingChanged();
+        if(overviewNode == selectedNode){
+            overviewPanel.ShowConnecting(nodeObject.ConnectionDetail.QueueManager);
+        }
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         final ConnectionDetailModel connectionDetail = nodeObject.ConnectionDetail;
         new SwingWorker<MQQueueManager, Void>() {
@@ -2413,6 +2323,9 @@ public class MainWindow extends javax.swing.JFrame {
                         nodeObject.LastError = reason != 0 ? UI.Misc.CustomTreeRender.ShortReason(reason) : "Connection failed";
                     }
                     TreeHelper.RepaintNode(TreeView, selectedNode);
+                    if(overviewNode == selectedNode){
+                        overviewPanel.ShowNotConnected(connectionDetail.QueueManager, connectionDetail.Address());
+                    }
                     if(ex.getCause() instanceof MQException){
                         MQException mqEx = (MQException) ex.getCause();
                         LogWriter.WriteToLog("MainWindow", "getTreeViewQueueManagerPopupMenu", mqEx);
@@ -2908,7 +2821,6 @@ public class MainWindow extends javax.swing.JFrame {
     private javax.swing.JDialog ConnectionDetailDialog;
     private javax.swing.JPanel ContentPanel;
     private javax.swing.JTable ContentTable;
-    private javax.swing.JProgressBar ContentTableProgressBar;
     private javax.swing.JMenu FileMenu;
     private javax.swing.JPanel FilterPanel;
     private javax.swing.JToolBar FilterToolbar;

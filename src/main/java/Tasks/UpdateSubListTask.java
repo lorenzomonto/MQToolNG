@@ -38,7 +38,7 @@ public class UpdateSubListTask extends UpdateContentTableTaskBase{
         MQSubListResult result = MQPCF.GetSubList(queueManager, "*",  null, loadNewData);
         if(stopTask == false){
             if(result.QuerySuccess){
-                TableHelper.UpdateContentTable(this.ContentTable, result.GetFilterDataModels(searchString, showSystem)); 
+                TableHelper.UpdateContentTable(this.ContentTable, result.GetFilterDataModels(searchString, showSystem), () -> !stopTask); 
                 FireActionSuccessEvent();
             }
             else{

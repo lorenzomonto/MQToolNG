@@ -112,6 +112,11 @@ public class TableHelper {
 
     // Can be called from a background task: the rows are built on the calling thread, the table is updated on the EDT
     public static<T> void UpdateContentTable(JTable contentTable, ArrayList<T> dataModel){
+        UpdateContentTable(contentTable, dataModel, () -> true);
+    }
+
+    /** wanted: asked just before the table is updated; false when another page was opened meanwhile. */
+    public static<T> void UpdateContentTable(JTable contentTable, ArrayList<T> dataModel, java.util.function.BooleanSupplier wanted){
         ArrayList<String> headerNames = new ArrayList<String>();
         Object[][] tablleDataObjects = null;
         if(dataModel != null && dataModel.size() > 0){
@@ -159,6 +164,9 @@ public class TableHelper {
         final Object[][] rows = tablleDataObjects;
         final String headers[] = headerNames.toArray(new String[headerNames.size()]);
         SwingThread.RunOnEdt(() -> {
+            if(!wanted.getAsBoolean()){
+                return;
+            }
             if(rows != null){
                 DefaultTableModel model = (DefaultTableModel)contentTable.getModel();
                 // A refresh of the same list keeps the selected objects, the sort order and the scroll position

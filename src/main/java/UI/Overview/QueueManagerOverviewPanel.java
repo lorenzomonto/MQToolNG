@@ -83,13 +83,21 @@ public class QueueManagerOverviewPanel extends JPanel implements Scrollable {
     // --- States ---
 
     public void ShowLoading(String name) {
+        showProgress(name, "Loading " + name + "…");
+    }
+
+    public void ShowConnecting(String name) {
+        showProgress(name, "Connecting to " + name + "…");
+    }
+
+    private void showProgress(String name, String text) {
         queueManagerName = name;
         removeAll();
         JPanel center = centered();
         JProgressBar progress = new JProgressBar();
         progress.setIndeterminate(true);
         progress.setPreferredSize(new Dimension(200, 4));
-        center.add(Widgets.Styled("Loading " + name + "…", "font: +2"), gbc(0));
+        center.add(Widgets.Styled(text, "font: +2"), gbc(0));
         center.add(progress, gbc(1));
         add(center, BorderLayout.CENTER);
         revalidate();
