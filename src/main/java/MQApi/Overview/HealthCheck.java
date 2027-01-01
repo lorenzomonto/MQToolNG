@@ -16,7 +16,11 @@ public class HealthCheck {
         /** Browse the messages of the queue Target. */
         BROWSE_QUEUE,
         /** Open the events of the queue manager. */
-        SHOW_EVENTS
+        SHOW_EVENTS,
+        /** Open the channel list. */
+        SHOW_CHANNELS,
+        /** Open the connection settings, to enable TLS. */
+        SET_UP_TLS
     }
 
     public final Severity Level;

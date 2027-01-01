@@ -11,7 +11,7 @@ import MQApi.Events.QueueManagerEvents.Switch;
 import MQApi.Logs.LogWriter;
 import MQApi.Overview.MQFormat;
 import UI.Helpers.IconManager;
-import UI.Misc.AutoRefreshButton;
+import UI.Misc.RefreshSplitButton;
 import UI.Overview.Widgets;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.ibm.mq.MQQueueManager;
@@ -81,8 +81,7 @@ public class QueueManagerEventsDialog extends JDialog {
     private final JLabel notice = new JLabel();
     private final JPanel noticePanel = new JPanel(new BorderLayout(8, 0));
     private final JLabel status = Widgets.Muted(" ");
-    private final JButton refresh;
-    private final AutoRefreshButton autoRefresh;
+    private final RefreshSplitButton autoRefresh;
     private final Timer timer;
     private int autoRefreshSeconds;
     private boolean reading;
@@ -120,10 +119,7 @@ public class QueueManagerEventsDialog extends JDialog {
         bySet.setToolTipText("Configuration changes made by applications with MQSET, e.g. the channel initiator "
                 + "turning triggering on and off on transmission queues");
         bySet.addActionListener(e -> fill());
-        refresh = new JButton(iconManager.RefreshIcon());
-        refresh.setToolTipText("Read the events again");
-        refresh.addActionListener(e -> read());
-        autoRefresh = new AutoRefreshButton(new AutoRefreshButton.Setting() {
+        autoRefresh = new RefreshSplitButton(new RefreshSplitButton.Setting() {
             @Override
             public int Seconds() {
                 return autoRefreshSeconds;
@@ -135,14 +131,13 @@ public class QueueManagerEventsDialog extends JDialog {
                 autoRefresh.Update();
                 restartTimer();
             }
-        }, true);
+        }, () -> read());
         JButton settings = new JButton("Event settings…");
         settings.setToolTipText("Choose which events the queue manager records");
         settings.addActionListener(e -> showSettings());
         filters.add(kind);
         filters.add(level);
         filters.add(bySet);
-        filters.add(refresh);
         filters.add(autoRefresh);
         filters.add(settings);
         bar.add(filters, BorderLayout.WEST);
@@ -283,7 +278,7 @@ public class QueueManagerEventsDialog extends JDialog {
             return;
         }
         reading = true;
-        refresh.setEnabled(false);
+        autoRefresh.SetRefreshEnabled(false);
         status.setText("Reading the events…");
         new SwingWorker<Object[], Void>() {
             @Override
@@ -306,7 +301,7 @@ public class QueueManagerEventsDialog extends JDialog {
             @Override
             protected void done() {
                 reading = false;
-                refresh.setEnabled(true);
+                autoRefresh.SetRefreshEnabled(true);
                 try {
                     Object[] read = get();
                     lastResult = (Result) read[0];

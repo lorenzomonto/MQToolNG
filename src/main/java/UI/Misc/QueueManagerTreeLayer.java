@@ -6,8 +6,6 @@ import UI.Models.TreeNodeObject;
 import UI.Models.TreeNodeObject.TreeNodeObjectType;
 import java.awt.AWTEvent;
 import java.awt.Color;
-import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -27,8 +25,8 @@ import javax.swing.plaf.LayerUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 
 /**
- * Drawn over the queue manager list, aligned on its right side: the version of each connected queue manager
- * and the quick actions of the row under the mouse. Also keeps the "Connecting…" dots spinning.
+ * Drawn over the queue manager list: the arrows that open and close the rows and, on the right side,
+ * the quick actions of the row under the mouse. Also keeps the "Connecting…" icons spinning.
  */
 public class QueueManagerTreeLayer extends LayerUI<JTree> {
 
@@ -56,7 +54,8 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
     }
 
     private static final int BUTTON = 22;
-    private static final int RIGHT = 8;
+    private static final int RIGHT = 12;
+    private static final int SIDE = 8;
     private static final int GAP = 6;
 
     private final Actions actions;
@@ -87,8 +86,12 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
         }
     }
 
-    /** Name of the quick action at a point of the list, for its tooltip; null elsewhere. */
+    /** What a click at a point of the list does (arrow or quick action), for its tooltip; null elsewhere. */
     public String ActionTip(Point point) {
+        int row = arrowAt(point);
+        if (row >= 0) {
+            return (tree.isExpanded(row) ? "Collapse " : "Expand ") + object(node(row)).Name;
+        }
         Action action = actionAt(point);
         return action == null ? null : action.tip;
     }
@@ -151,6 +154,15 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
             e.consume(); // headers are not selectable
             return;
         }
+        if (arrowAt(point) >= 0) {
+            e.consume(); // opens or closes the row without showing its page
+            if (tree.isExpanded(row)) {
+                tree.collapseRow(row);
+            } else {
+                tree.expandRow(row);
+            }
+            return;
+        }
         pressedAction = actionAt(point);
         if (pressedAction != null) {
             e.consume();
@@ -195,6 +207,22 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
         int row = tree.getClosestRowForLocation(point.x, point.y);
         Rectangle bounds = tree.getRowBounds(row);
         return bounds != null && point.y >= bounds.y && point.y < bounds.y + bounds.height ? row : -1;
+    }
+
+    // Row whose arrow is at a point, -1 elsewhere
+    private int arrowAt(Point point) {
+        int row = rowAt(point);
+        return row >= 0 && hasArrow(node(row)) && arrowBounds(row).contains(point) ? row : -1;
+    }
+
+    private static boolean hasArrow(DefaultMutableTreeNode node) {
+        return node.getChildCount() > 0 && !TreeHelper.IsSection(node);
+    }
+
+    private Rectangle arrowBounds(int row) {
+        Rectangle bounds = tree.getRowBounds(row);
+        int x = CustomTreeRender.IconX(object(node(row))) - BUTTON - 2;
+        return new Rectangle(x, bounds.y + (bounds.height - BUTTON) / 2, BUTTON, BUTTON);
     }
 
     private Action actionAt(Point point) {
@@ -249,6 +277,12 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
         for (int row = first; row <= last; row++) {
             paintRow(g2, row);
         }
+        if (TreeHelper.IsNothingFound()) {
+            Rectangle bounds = tree.getRowBounds(tree.getRowCount() - 1);
+            g2.setFont(tree.getFont());
+            g2.setColor(UIManager.getColor("Label.disabledForeground"));
+            g2.drawString("No queue manager found.", 16, bounds.y + bounds.height + 14 + g2.getFontMetrics().getAscent());
+        }
         g2.dispose();
     }
 
@@ -264,7 +298,19 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
         Color hoverTint = tint(tree.getForeground(), 16);
         if (hovered && !selected) {
             g2.setColor(hoverTint);
-            g2.fillRoundRect(4, bounds.y, tree.getWidth() - 8, bounds.height, 8, 8);
+            g2.fillRoundRect(SIDE, bounds.y + 1, tree.getWidth() - 2 * SIDE, bounds.height - 2, 8, 8);
+        }
+        if (hasArrow(node)) {
+            Rectangle arrow = arrowBounds(row);
+            if (mouse != null && arrow.contains(mouse)) {
+                g2.setColor(tint(tree.getForeground(), 28));
+                g2.fillRoundRect(arrow.x, arrow.y, arrow.width, arrow.height, 6, 6);
+            }
+            boolean strong = selected && tree.isFocusOwner()
+                    && UI.Helpers.SelectionStyle.IsStrong(UIManager.getColor("Tree.selectionForeground"), tree.getForeground());
+            Icon icon = IconManager.Named(tree.isExpanded(row) ? "chevron-down" : "chevron-right",
+                    UIManager.getColor(strong ? "Tree.selectionForeground" : "Label.disabledForeground"));
+            icon.paintIcon(tree, g2, arrow.x + (BUTTON - icon.getIconWidth()) / 2, arrow.y + (BUTTON - icon.getIconHeight()) / 2);
         }
         List<Action> buttons = hovered ? buttons(object) : new ArrayList<>();
         int right = tree.getWidth() - RIGHT;
@@ -282,52 +328,26 @@ public class QueueManagerTreeLayer extends LayerUI<JTree> {
                 Icon icon = IconManager.Named(action.icon, color);
                 icon.paintIcon(tree, g2, button.x + (BUTTON - icon.getIconWidth()) / 2, button.y + (BUTTON - icon.getIconHeight()) / 2);
             }
-            return;
         }
-        String version = version(node, object);
-        if (version == null) {
-            return;
-        }
-        Font font = tree.getFont().deriveFont(tree.getFont().getSize2D() - 1f);
-        FontMetrics metrics = tree.getFontMetrics(font);
-        int w = metrics.stringWidth(version) + 8;
-        int h = metrics.getHeight() + 2;
-        int x = right - w;
-        int y = bounds.y + (bounds.height - h) / 2;
-        cover(g2, bounds, x, right, selected, hovered);
-        Color muted = UIManager.getColor("Label.disabledForeground");
-        g2.setColor(tint(muted, 110));
-        g2.drawRoundRect(x, y, w - 1, h - 1, 6, 6);
-        g2.setFont(font);
-        g2.setColor(muted);
-        g2.drawString(version, x + 4, y + 1 + metrics.getAscent());
     }
 
-    // Hides the end of the row text under the version or the buttons, up to the right side of the list
+    // Hides the end of the row text under the buttons, up to the right side of the list
     private void cover(Graphics2D g2, Rectangle bounds, int left, int right, boolean selected, boolean hovered) {
         Graphics2D clipped = (Graphics2D) g2.create();
         clipped.clipRect(left - GAP, bounds.y, tree.getWidth() - left + GAP, bounds.height);
         clipped.setColor(tree.getBackground());
         clipped.fillRect(left - GAP, bounds.y, tree.getWidth() - left + GAP, bounds.height);
-        // Same rounded shape as the selection and the hover (4 px from the sides)
+        // Same rounded shape as the selection and the hover
         int x = left - GAP - 16;
-        int width = tree.getWidth() - 4 - x;
+        int width = tree.getWidth() - SIDE - x;
         if (selected) {
             clipped.setColor(UIManager.getColor(tree.hasFocus() ? "Tree.selectionBackground" : "Tree.selectionInactiveBackground"));
-            clipped.fillRoundRect(x, bounds.y, width, bounds.height, 8, 8);
+            clipped.fillRoundRect(x, bounds.y + 1, width, bounds.height - 2, 8, 8);
         } else if (hovered) {
             clipped.setColor(tint(tree.getForeground(), 16));
-            clipped.fillRoundRect(x, bounds.y, width, bounds.height, 8, 8);
+            clipped.fillRoundRect(x, bounds.y + 1, width, bounds.height - 2, 8, 8);
         }
         clipped.dispose();
-    }
-
-    // Version of a connected queue manager, like "9.4", from its last overview
-    private static String version(DefaultMutableTreeNode node, TreeNodeObject object) {
-        if (object.Type != TreeNodeObjectType.QueueManager || !object.IsConnected() || object.Summary == null) {
-            return null;
-        }
-        return object.Summary.Version;
     }
 
     private DefaultMutableTreeNode node(int row) {

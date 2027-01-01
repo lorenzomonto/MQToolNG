@@ -65,6 +65,12 @@ class RemoteConnectionTest {
         ConnectionDetailModel otherHost = gateway();
         otherHost.Host = "other.example.com";
         assertFalse(remote.IsThrough(otherHost));
+        ConnectionDetailModel otherChannel = gateway();
+        otherChannel.Channel = "OTHER.SVRCONN";
+        assertFalse(remote.IsThrough(otherChannel));
+        ConnectionDetailModel otherTls = gateway();
+        otherTls.UseTls = gateway.IsTlsEnabled() ? "false" : "true";
+        assertFalse(remote.IsThrough(otherTls));
         assertFalse(gateway.IsThrough(gateway));
     }
 

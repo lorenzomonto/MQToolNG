@@ -111,7 +111,7 @@ public class QueueManagerHealth {
             checks.add(new HealthCheck(Severity.WARNING, "No dead-letter queue",
                     "Messages that cannot be delivered are rejected or stop the channels."));
         } else if (o.DeadLetterQueue != null && o.DeadLetterQueue.Current > 0) {
-            checks.add(new HealthCheck(Severity.WARNING, MQFormat.Number(o.DeadLetterQueue.Current) + " messages in the dead-letter queue",
+            checks.add(new HealthCheck(Severity.WARNING, MQFormat.Number(o.DeadLetterQueue.Current) + (o.DeadLetterQueue.Current == 1 ? " message" : " messages") + " in the dead-letter queue",
                     name, ActionKind.BROWSE_QUEUE, name));
         } else if (o.DeadLetterQueue != null) {
             checks.add(new HealthCheck(Severity.OK, "Dead-letter queue empty", name));
@@ -125,10 +125,10 @@ public class QueueManagerHealth {
         List<String> stopped = names(o.ChannelStatus, MQConstants.MQCHS_STOPPED);
         List<String> retrying = names(o.ChannelStatus, MQConstants.MQCHS_RETRYING);
         if (!stopped.isEmpty()) {
-            checks.add(new HealthCheck(Severity.PROBLEM, stopped.size() == 1 ? "Channel stopped" : stopped.size() + " channels stopped", String.join(", ", stopped)));
+            checks.add(new HealthCheck(Severity.PROBLEM, stopped.size() == 1 ? "Channel stopped" : stopped.size() + " channels stopped", String.join(", ", stopped), ActionKind.SHOW_CHANNELS, null));
         }
         if (!retrying.isEmpty()) {
-            checks.add(new HealthCheck(Severity.PROBLEM, retrying.size() == 1 ? "Channel retrying" : retrying.size() + " channels retrying", String.join(", ", retrying)));
+            checks.add(new HealthCheck(Severity.PROBLEM, retrying.size() == 1 ? "Channel retrying" : retrying.size() + " channels retrying", String.join(", ", retrying), ActionKind.SHOW_CHANNELS, null));
         }
         if (stopped.isEmpty() && retrying.isEmpty()) {
             checks.add(new HealthCheck(Severity.OK, "No channels stopped or retrying", null));
@@ -173,7 +173,7 @@ public class QueueManagerHealth {
     private static void checkConnection(QueueManagerOverview o, List<HealthCheck> checks) {
         if (Boolean.FALSE.equals(o.Encrypted)) {
             checks.add(new HealthCheck(Severity.NOTE, "This connection is not encrypted",
-                    "Messages and the password travel in clear. TLS can be enabled in the connection settings (Edit)."));
+                    "Messages and the password travel in clear", ActionKind.SET_UP_TLS, null));
         } else if (Boolean.TRUE.equals(o.Encrypted)) {
             checks.add(new HealthCheck(Severity.OK, "Connection encrypted with TLS", null));
         }

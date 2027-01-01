@@ -47,6 +47,8 @@ public class TreeNodeObject {
     }
     public enum TreeNodeObjectType{
         Root,
+        /** The first row of the list, which opens the page of all the queue managers. */
+        Home,
         /** A section of the queue manager list: connected or not connected. */
         QueueManagerFolder,
         QueueManager,

@@ -43,6 +43,7 @@ import UI.Dialogs.ResolveChannelDialog;
 import UI.Dialogs.StopChannelDialog;
 import UI.Misc.CustomTreeRender;
 import UI.Misc.ExceptionHandler;
+import UI.Misc.RefreshSplitButton;
 import UI.ReferenceObjects.ToolStatusReference;
 import com.ibm.mq.MQException;
 import com.ibm.mq.MQQueueManager;
@@ -79,6 +80,7 @@ import javax.swing.JButton;
 import MQApi.Overview.QueueManagerOverview;
 import UI.Overview.QueueManagerOverviewPanel;
 import UI.Overview.QueueManagerPropertiesDialog;
+import UI.Overview.QueueManagersPanel;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import com.formdev.flatlaf.FlatClientProperties;
@@ -167,12 +169,26 @@ public class MainWindow extends javax.swing.JFrame {
     // Automatic refresh of the page shown (list or queue manager page), 0 when off
     private int autoRefreshSeconds = 0;
     private final javax.swing.Timer autoRefreshTimer = new javax.swing.Timer(1000, e -> autoRefresh());
-    private UI.Misc.AutoRefreshButton listAutoRefreshButton;
-    private UI.Misc.AutoRefreshButton overviewAutoRefreshButton;
+    private RefreshSplitButton listRefreshButton;
+    private RefreshSplitButton overviewRefreshButton;
+    private RefreshSplitButton homeRefreshButton;
     // A load of the queue manager page is running: an automatic refresh waits for it
     private boolean overviewLoading;
     private QueueManagerOverview overviewData;
     private String pendingSearch;
+    // Page of all the queue managers, shown at startup
+    private final QueueManagersPanel homePanel = new QueueManagersPanel(new HomeActions());
+    // Queue managers whose summary is being read for that page
+    private final Set<DefaultMutableTreeNode> summaryLoading = new HashSet<DefaultMutableTreeNode>();
+    // Toolbar of the lists: the checkboxes share the state of the toggle buttons
+    private final javax.swing.JLabel ContentTitlePrefixLabel = new javax.swing.JLabel();
+    private final javax.swing.JCheckBox systemCheckBox = new javax.swing.JCheckBox("System");
+    private final javax.swing.JCheckBox temporaryCheckBox = new javax.swing.JCheckBox("Temporary");
+    private UI.Misc.QueueFilterChips queueChips;
+    private String listUpdated;
+    // The queue manager in the connection dialog, and whether its settings were saved
+    private DefaultMutableTreeNode editedNode;
+    private boolean connectionDetailSaved;
     public MainWindow() {      
         Dimension dim = Toolkit.getDefaultToolkit().getScreenSize();
         this.setLocation(dim.width/2-this.getSize().width/2 - 450, dim.height/2-this.getSize().height/2 - 350);
@@ -881,7 +897,7 @@ public class MainWindow extends javax.swing.JFrame {
         
         connectMenuItem.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                connectSelectedQueueManager();
+                connectQueueManager((DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent());
             }
         });
         disconnectMenuItem.addActionListener(new java.awt.event.ActionListener() {
@@ -897,7 +913,7 @@ public class MainWindow extends javax.swing.JFrame {
         });
         editMenuItem.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                editQueueManager();
+                editQueueManager((DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent());
             }
         });
         deleteMenuItem.addActionListener(new java.awt.event.ActionListener() {
@@ -1189,7 +1205,6 @@ public class MainWindow extends javax.swing.JFrame {
         TableHelper.InitTable(ContentTable);
         ConnectionDetailModels = XMLHelper.ReadConnectionModelFromXml(SettingFilePath);
         SessionPasswords.SetSaver(() -> XMLHelper.WriteConnectionModelToXml(ConnectionDetailModels, SettingFilePath));
-        initQueueManagerSetting();
         
         showContentTableLoading(false);
         this.ShowTempObjectToggle.setVisible(false);
@@ -1202,6 +1217,8 @@ public class MainWindow extends javax.swing.JFrame {
         settingsModel = XMLHelper.ReadSettingsModelFromXml();
         UIManager.put("Tree.paintLines", Boolean.FALSE);
         changeSkins(settingsModel.SkinName);
+        initQueueManagerSetting();
+        TreeHelper.SelectHome(TreeView);
         checkUpdatesMenuItem.setSelected(settingsModel.CheckForUpdates);
         if(settingsModel.CheckForUpdates){
             checkForUpdates(false);
@@ -1277,13 +1294,17 @@ public class MainWindow extends javax.swing.JFrame {
         this.setLocationRelativeTo(null);
         this.SplitPane.setDividerLocation(260);
         this.TreeView.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
-        this.TreeViewPanel.putClientProperty(FlatClientProperties.STYLE, "border: 0,0,0,0");
         // Sidebar look: no border around the tree
         jScrollPane1.setBorder(BorderFactory.createEmptyBorder());
         initQueueManagerList();
 
+        initListPage();
+        updateContentTitle();
+    }
+
+    // Lists of objects: title, filters and refresh above the table, number of rows below
+    private void initListPage(){
         // Search: Enter applies the filter, the clear button removes it
-        this.SearchButton.setVisible(false);
         this.SearchTextField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Filter by name");
         this.SearchTextField.putClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON, iconManager.SearchIcon());
         this.SearchTextField.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
@@ -1293,55 +1314,77 @@ public class MainWindow extends javax.swing.JFrame {
         });
         this.SearchTextField.addActionListener(e -> applySearch());
 
-        this.ShowSystemObjectToggleButton.setIcon(iconManager.SystemObjectsIcon());
-        for(javax.swing.AbstractButton button : new javax.swing.AbstractButton[]{RefreshButton, ShowSystemObjectToggleButton, ShowTempObjectToggle}){
-            button.setPreferredSize(new Dimension(32, 32));
-            button.setMaximumSize(new Dimension(32, 32));
-            button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        this.SearchTextField.setPreferredSize(new Dimension(190, 32));
+        listRefreshButton = new RefreshSplitButton(new AutoRefreshSetting(), () -> showTableData(true));
+
+        systemCheckBox.setModel(ShowSystemObjectToggleButton.getModel());
+        systemCheckBox.setToolTipText("Show system objects");
+        temporaryCheckBox.setModel(ShowTempObjectToggle.getModel());
+        temporaryCheckBox.setToolTipText("Show temporary queues");
+        queueChips = new UI.Misc.QueueFilterChips(ContentTable, this::updateListStatus);
+        for(javax.swing.JComponent component : new javax.swing.JComponent[]{systemCheckBox, temporaryCheckBox}){
+            component.setOpaque(false);
         }
 
-        // Automatic refresh, next to the refresh button (the toolbar is right-to-left: on its left)
-        listAutoRefreshButton = new UI.Misc.AutoRefreshButton(new AutoRefreshSetting(), true);
-        listAutoRefreshButton.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
-        FilterToolbar.add(listAutoRefreshButton, FilterToolbar.getComponentIndex(RefreshButton) + 1);
+        ContentTitlePrefixLabel.putClientProperty(FlatClientProperties.STYLE, "font: +5; foreground: $Label.disabledForeground");
+        ContentTitleLabel.putClientProperty(FlatClientProperties.STYLE, "font: bold +5");
+        javax.swing.JPanel titleRow = toolbarRow(16, 12, 10);
+        titleRow.add(ContentTitlePrefixLabel);
+        titleRow.add(ContentTitleLabel);
+        titleRow.add(Box.createHorizontalGlue());
+        titleRow.add(Box.createHorizontalStrut(8));
+        titleRow.add(SearchTextField);
+        titleRow.add(Box.createHorizontalStrut(8));
+        titleRow.add(listRefreshButton);
+        SearchTextField.setMaximumSize(SearchTextField.getPreferredSize());
+        javax.swing.JPanel filterRow = toolbarRow(16, 0, 12);
+        filterRow.add(queueChips);
+        filterRow.add(Box.createHorizontalGlue());
+        filterRow.add(systemCheckBox);
+        filterRow.add(Box.createHorizontalStrut(12));
+        filterRow.add(temporaryCheckBox);
+        FilterPanel.removeAll();
+        FilterPanel.setPreferredSize(null);
+        FilterPanel.setLayout(new java.awt.BorderLayout());
+        FilterPanel.putClientProperty(FlatClientProperties.STYLE, "background: $Table.background");
+        FilterPanel.add(titleRow, java.awt.BorderLayout.NORTH);
+        FilterPanel.add(filterRow, java.awt.BorderLayout.CENTER);
 
-        // Title of the current view on the left side of the toolbar (the toolbar is right-to-left)
-        ContentTitleLabel.putClientProperty(FlatClientProperties.STYLE_CLASS, "h3");
-        ContentTitleLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
-        FilterToolbar.add(Box.createHorizontalStrut(8), 0);
-        FilterToolbar.add(Box.createHorizontalGlue());
-        FilterToolbar.add(ContentTitleLabel);
-        FilterPanel.putClientProperty(FlatClientProperties.STYLE, "border: 4,4,4,8");
-
-        UpdateTimeStampLabel.putClientProperty(FlatClientProperties.STYLE_CLASS, "small");
-        UpdateTimeStampLabel.putClientProperty(FlatClientProperties.STYLE, "foreground: $Label.disabledForeground");
+        UpdateTimeStampLabel.setPreferredSize(null);
+        UpdateTimeStampLabel.setHorizontalAlignment(javax.swing.SwingConstants.LEADING);
+        UpdateTimeStampLabel.setText(" ");
+        UpdateTimeStampLabel.setOpaque(true);
+        UpdateTimeStampLabel.putClientProperty(FlatClientProperties.STYLE, "font: -1; foreground: $Label.disabledForeground; background: $Table.background");
+        UpdateTimeStampLabel.setBorder(BorderFactory.createCompoundBorder(new UI.Overview.Widgets.TopLine("App.line", 0, 0),
+                BorderFactory.createEmptyBorder(8, 16, 8, 16)));
         jScrollPane2.setBorder(BorderFactory.createEmptyBorder());
-        ((javax.swing.GroupLayout) ContentPanel.getLayout()).replace(jScrollPane2, loadingLayer.Layer());
         loadingLayer.Layer().setView(jScrollPane2);
+        ContentPanel.removeAll();
+        ContentPanel.setLayout(new java.awt.BorderLayout());
+        ContentPanel.add(FilterPanel, java.awt.BorderLayout.NORTH);
+        ContentPanel.add(loadingLayer.Layer(), java.awt.BorderLayout.CENTER);
+        ContentPanel.add(UpdateTimeStampLabel, java.awt.BorderLayout.SOUTH);
         ContentTable.putClientProperty(FlatClientProperties.STYLE, "showCellFocusIndicator: false");
-        updateContentTitle();
     }
 
-    // Header of the queue manager list (filter, refresh all, add) and the list with its quick actions
+    private static javax.swing.JPanel toolbarRow(int side, int top, int bottom){
+        javax.swing.JPanel row = new javax.swing.JPanel();
+        row.setLayout(new javax.swing.BoxLayout(row, javax.swing.BoxLayout.X_AXIS));
+        row.setOpaque(false);
+        row.setBorder(BorderFactory.createEmptyBorder(top, side, bottom, side));
+        return row;
+    }
+
+    // Filter of the queue manager list and the list with its quick actions
     private void initQueueManagerList(){
         TreeView.setRowHeight(0); // section headers are taller than the rows
         jScrollPane1.setViewportView(new javax.swing.JLayer<>(TreeView, treeLayer));
         jScrollPane1.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
 
-        javax.swing.JLabel title = new javax.swing.JLabel("Queue managers");
-        title.putClientProperty(FlatClientProperties.STYLE, "font: bold");
-        javax.swing.JToggleButton filterButton = headerButton(new javax.swing.JToggleButton(), "search", "Filter queue managers");
-        javax.swing.JButton refreshButton = headerButton(new javax.swing.JButton(), "refresh-cw", "Refresh all connected queue managers");
-        javax.swing.JButton addButton = headerButton(new javax.swing.JButton(), "plus", "Add queue manager");
-        refreshButton.addActionListener(e -> refreshAllQueueManagers());
-        addButton.addActionListener(e -> {
-            queueManagerEditPanelEditMode = false;
-            addQueueManageMenuItemActionPerformed(e);
-        });
-
         treeFilterField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Name or address");
+        treeFilterField.putClientProperty(FlatClientProperties.TEXT_FIELD_LEADING_ICON, iconManager.SearchIcon());
         treeFilterField.putClientProperty(FlatClientProperties.TEXT_FIELD_SHOW_CLEAR_BUTTON, true);
-        treeFilterField.setVisible(false);
+        treeFilterField.setPreferredSize(new Dimension(100, 32));
         treeFilterField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             @Override
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
@@ -1357,67 +1400,32 @@ public class MainWindow extends javax.swing.JFrame {
             public void changedUpdate(javax.swing.event.DocumentEvent e) {
             }
         });
-        // Closing the filter shows all the queue managers again
-        Runnable closeFilter = () -> {
-            treeFilterField.setText("");
-            treeFilterField.setVisible(false);
-            filterButton.setSelected(false);
-            TreeViewPanel.revalidate();
-            TreeView.requestFocusInWindow();
-        };
-        filterButton.addActionListener(e -> {
-            if(filterButton.isSelected()){
-                treeFilterField.setVisible(true);
-                TreeViewPanel.revalidate();
-                treeFilterField.requestFocusInWindow();
-            }
-            else{
-                closeFilter.run();
-            }
-        });
-        treeFilterField.registerKeyboardAction(e -> closeFilter.run(),
+        // Without the filter all the queue managers are shown again
+        treeFilterField.registerKeyboardAction(e -> treeFilterField.setText(""),
                 javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), javax.swing.JComponent.WHEN_FOCUSED);
 
-        javax.swing.JPanel titleRow = new javax.swing.JPanel();
-        titleRow.setLayout(new javax.swing.BoxLayout(titleRow, javax.swing.BoxLayout.X_AXIS));
-        titleRow.setOpaque(false);
-        titleRow.add(title);
-        titleRow.add(Box.createHorizontalGlue());
-        titleRow.add(filterButton);
-        titleRow.add(refreshButton);
-        titleRow.add(addButton);
-        javax.swing.JPanel header = new javax.swing.JPanel(new java.awt.BorderLayout(0, 6));
+        javax.swing.JPanel header = new javax.swing.JPanel(new java.awt.BorderLayout());
         header.setOpaque(false);
-        header.setBorder(BorderFactory.createEmptyBorder(8, 12, 2, 6));
-        header.add(titleRow, java.awt.BorderLayout.NORTH);
+        header.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         header.add(treeFilterField, java.awt.BorderLayout.CENTER);
 
         TreeViewPanel.removeAll();
         TreeViewPanel.setLayout(new java.awt.BorderLayout());
+        TreeViewPanel.putClientProperty(FlatClientProperties.STYLE, "border: 0,0,0,0; background: $Tree.background");
         TreeViewPanel.add(header, java.awt.BorderLayout.NORTH);
         TreeViewPanel.add(jScrollPane1, java.awt.BorderLayout.CENTER);
-    }
-
-    private <T extends javax.swing.AbstractButton> T headerButton(T button, String icon, String tooltip){
-        button.setIcon(IconManager.InTextColor(icon));
-        button.setToolTipText(tooltip);
-        button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
-        button.setFocusable(false);
-        button.setPreferredSize(new Dimension(26, 26));
-        button.setMaximumSize(new Dimension(26, 26));
-        return button;
     }
 
     /** Quick actions of the queue manager rows (the node is already selected). */
     private class TreeActions implements UI.Misc.QueueManagerTreeLayer.Actions {
         @Override
         public void Connect(DefaultMutableTreeNode node) {
-            connectSelectedQueueManager();
+            connectQueueManager(node);
         }
 
         @Override
         public void Edit(DefaultMutableTreeNode node) {
-            editQueueManager();
+            editQueueManager(node);
         }
 
         @Override
@@ -1431,43 +1439,67 @@ public class MainWindow extends javax.swing.JFrame {
         }
     }
 
-    // Reads again the version, checks and counts of every connected queue manager shown in the list
-    private void refreshAllQueueManagers(){
-        java.util.List<DefaultMutableTreeNode> nodes = TreeHelper.ConnectedQueueManagerNodes();
-        nodes.remove(overviewNode); // its page is reloaded below, which updates it too
-        if(!nodes.isEmpty()){
-            new SwingWorker<Void, Object[]>() {
-                @Override
-                protected Void doInBackground() {
-                    for(DefaultMutableTreeNode node : nodes){
-                        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
-                        MQQueueManager queueManager = nodeObject.QueueManager;
-                        if(queueManager != null && queueManager.isConnected()){
-                            publish(new Object[]{node, QueueManagerOverview.Load(queueManager)});
-                        }
-                    }
-                    return null;
-                }
-
-                @Override
-                protected void process(java.util.List<Object[]> loaded) {
-                    for(Object[] result : loaded){
-                        updateSummary((DefaultMutableTreeNode) result[0], (QueueManagerOverview) result[1]);
-                    }
-                }
-            }.execute();
+    /** quiet: an automatic refresh, which does not wait for the queue managers still being read. */
+    private void showHome(boolean loadNewData, boolean quiet){
+        resetTimmer();
+        clearList();
+        showContentTableLoading(false);
+        overviewNode = null;
+        overviewData = null;
+        showPage(homePanel);
+        if(loadNewData && !(quiet && !summaryLoading.isEmpty())){
+            for(DefaultMutableTreeNode node : TreeHelper.ConnectedQueueManagerNodes()){
+                loadSummary(node);
+            }
         }
-        showTableData(true);
+        refreshHome();
+    }
+
+    // Shows again the state of the queue managers, if their page is open
+    private void refreshHome(){
+        if(TreeHelper.IsHomeSelected(TreeView)){
+            homePanel.Show(TreeHelper.QueueManagerNodes());
+            homeRefreshButton.SetRefreshEnabled(summaryLoading.isEmpty());
+        }
+    }
+
+    // Reads the version, checks and counts of a connected queue manager; each one on its own, a slow one does not delay the others
+    private void loadSummary(DefaultMutableTreeNode node){
+        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
+        final MQQueueManager queueManager = nodeObject.QueueManager;
+        if(!nodeObject.IsConnected() || !summaryLoading.add(node)){
+            return;
+        }
+        new SwingWorker<QueueManagerOverview, Void>() {
+            @Override
+            protected QueueManagerOverview doInBackground() {
+                return QueueManagerOverview.Load(queueManager);
+            }
+
+            @Override
+            protected void done() {
+                summaryLoading.remove(node);
+                try {
+                    if(nodeObject.QueueManager == queueManager){
+                        updateSummary(node, get());
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    LogWriter.WriteToLog(ex.getCause());
+                }
+                refreshHome();
+            }
+        }.execute();
     }
 
     private void updateSummary(DefaultMutableTreeNode node, QueueManagerOverview overview){
         TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
-        if(!nodeObject.IsConnected() || (overview.Config.isEmpty() && overview.Status.isEmpty())){
+        if(!nodeObject.IsConnected()){
             return;
         }
         overview.Encrypted = nodeObject.ConnectionDetail.IsTlsEnabled();
         nodeObject.Summary = UI.Models.QueueManagerSummary.From(overview);
-        TreeHelper.RepaintNode(TreeView, node);
     }
 
     private void clearList(){
@@ -1477,10 +1509,18 @@ public class MainWindow extends javax.swing.JFrame {
     }
 
     private void showTableView(){
-        if(jScrollPane2.getViewport().getView() != ContentTable){
-            jScrollPane2.setViewportView(ContentTable);
-            FilterPanel.setVisible(true);
+        overviewNode = null;
+        overviewData = null;
+        showPage(ContentTable);
+    }
+
+    // The table with its toolbar, or a page that has its own title and buttons
+    private void showPage(javax.swing.JComponent page){
+        if(jScrollPane2.getViewport().getView() != page){
+            jScrollPane2.setViewportView(page);
         }
+        FilterPanel.setVisible(page == ContentTable);
+        UpdateTimeStampLabel.setVisible(page == ContentTable);
     }
 
     private void showQueueManagerOverview(DefaultMutableTreeNode node){
@@ -1498,11 +1538,7 @@ public class MainWindow extends javax.swing.JFrame {
         if(!quiet){
             overviewData = null;
         }
-        if(jScrollPane2.getViewport().getView() != overviewPanel){
-            jScrollPane2.setViewportView(overviewPanel);
-            // The page has its own title and buttons: the list toolbar would only repeat the name
-            FilterPanel.setVisible(false);
-        }
+        showPage(overviewPanel);
         TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
         String name = nodeObject.ConnectionDetail.QueueManager;
         if(!nodeObject.IsConnected()){
@@ -1539,8 +1575,8 @@ public class MainWindow extends javax.swing.JFrame {
                     }
                     else{
                         overviewPanel.ShowOverview(name, overviewData);
-                        updateSummary(node, overviewData);
                     }
+                    updateSummary(node, overviewData);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException ex) {
@@ -1558,9 +1594,9 @@ public class MainWindow extends javax.swing.JFrame {
         }
 
         @Override
-        public javax.swing.JComponent AutoRefreshButton() {
-            overviewAutoRefreshButton = new UI.Misc.AutoRefreshButton(new AutoRefreshSetting(), false);
-            return overviewAutoRefreshButton;
+        public javax.swing.JComponent RefreshButton() {
+            overviewRefreshButton = new RefreshSplitButton(new AutoRefreshSetting(), () -> showTableData(true));
+            return overviewRefreshButton;
         }
 
         @Override
@@ -1573,59 +1609,173 @@ public class MainWindow extends javax.swing.JFrame {
 
         @Override
         public void Connect() {
-            connectSelectedQueueManager();
+            connectQueueManager(overviewNode);
+        }
+
+        @Override
+        public void ShowQueues() {
+            openNode(overviewNode, TreeNodeObject.TreeNodeObjectType.Queues);
+        }
+
+        @Override
+        public void ShowChannels() {
+            openNode(overviewNode, TreeNodeObject.TreeNodeObjectType.Channel);
         }
 
         @Override
         public void ShowQueue(String queueName) {
-            if(overviewNode == null){
-                return;
-            }
-            for(int i = 0; i < overviewNode.getChildCount(); i++){
-                DefaultMutableTreeNode child = (DefaultMutableTreeNode) overviewNode.getChildAt(i);
-                if(((TreeNodeObject) child.getUserObject()).Type == TreeNodeObject.TreeNodeObjectType.Queues){
-                    pendingSearch = queueName;
-                    TreeView.setSelectionPath(new TreePath(child.getPath()));
-                    return;
-                }
-            }
+            showQueue(overviewNode, queueName);
         }
 
         @Override
         public boolean CanBrowseMessages() {
-            return overviewNode == null || !MQConnection.IsRemote(((TreeNodeObject) overviewNode.getUserObject()).QueueManager);
+            return canBrowseMessages(overviewNode);
         }
 
         @Override
         public void ShowEvents(String eventQueue) {
-            if(overviewNode == null){
-                return;
-            }
-            TreeNodeObject nodeObject = (TreeNodeObject) overviewNode.getUserObject();
-            if(nodeObject.IsConnected() && !MQConnection.IsRemote(nodeObject.QueueManager)){
-                UI.Events.QueueManagerEventsDialog dialog = new UI.Events.QueueManagerEventsDialog(MainWindow.this, nodeObject.QueueManager, nodeObject.Name);
-                dialog.ShowQueue(eventQueue);
-                dialog.setVisible(true);
-            }
+            showEvents(overviewNode, eventQueue);
         }
 
         @Override
         public void BrowseQueue(String queueName) {
-            if(overviewNode == null){
-                return;
-            }
-            TreeNodeObject nodeObject = (TreeNodeObject) overviewNode.getUserObject();
-            if(MQConnection.IsRemote(nodeObject.QueueManager)){
-                JOptionPane.showMessageDialog(MainWindow.this, REMOTE_MESSAGES_TIP + ".", "Browse messages", JOptionPane.INFORMATION_MESSAGE);
-                return;
-            }
-            TableListObject queue = new TableListObject();
-            queue.ObjectName = queueName;
-            queue.TableType = MQApi.Enums.TableContentType.QueueList;
-            queue.Type = MQApi.Enums.QueueType.Local;
-            BrowseMessageDialog dialog = new BrowseMessageDialog(MainWindow.this, false, nodeObject.QueueManager, queue);
-            dialog.setLocationRelativeTo(MainWindow.this);
+            browseQueue(overviewNode, queueName);
+        }
+
+        @Override
+        public void SetUpTls() {
+            setUpTls(overviewNode);
+        }
+    }
+
+    private class HomeActions implements QueueManagersPanel.Actions {
+        @Override
+        public javax.swing.JComponent RefreshButton() {
+            homeRefreshButton = new RefreshSplitButton(new AutoRefreshSetting(), () -> showTableData(true));
+            return homeRefreshButton;
+        }
+
+        @Override
+        public void Add() {
+            queueManagerEditPanelEditMode = false;
+            addQueueManageMenuItemActionPerformed(null);
+        }
+
+        @Override
+        public void Connect(DefaultMutableTreeNode node) {
+            connectQueueManager(node);
+        }
+
+        @Override
+        public void Edit(DefaultMutableTreeNode node) {
+            editQueueManager(node);
+        }
+
+        @Override
+        public void Open(DefaultMutableTreeNode node, TreeNodeObject.TreeNodeObjectType type) {
+            openNode(node, type);
+        }
+
+        @Override
+        public void ShowQueue(DefaultMutableTreeNode node, String queueName) {
+            showQueue(node, queueName);
+        }
+
+        @Override
+        public void BrowseQueue(DefaultMutableTreeNode node, String queueName) {
+            browseQueue(node, queueName);
+        }
+
+        @Override
+        public void ShowEvents(DefaultMutableTreeNode node, String eventQueue) {
+            showEvents(node, eventQueue);
+        }
+
+        @Override
+        public boolean CanBrowseMessages(DefaultMutableTreeNode node) {
+            return canBrowseMessages(node);
+        }
+    }
+
+    // Opens the page of a queue manager, or one of its lists
+    private void openNode(DefaultMutableTreeNode node, TreeNodeObject.TreeNodeObjectType type){
+        if(node == null){
+            return;
+        }
+        if(node.getRoot() != TreeView.getModel().getRoot()){
+            treeFilterField.setText(""); // hidden by the filter of the list
+        }
+        TreeHelper.Select(TreeView, node, type);
+    }
+
+    private void showQueue(DefaultMutableTreeNode node, String queueName){
+        pendingSearch = queueName;
+        openNode(node, TreeNodeObject.TreeNodeObjectType.Queues);
+        pendingSearch = null;
+    }
+
+    private boolean canBrowseMessages(DefaultMutableTreeNode node){
+        return node == null || !MQConnection.IsRemote(((TreeNodeObject) node.getUserObject()).QueueManager);
+    }
+
+    private void showEvents(DefaultMutableTreeNode node, String eventQueue){
+        if(node == null){
+            return;
+        }
+        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
+        if(nodeObject.IsConnected() && !MQConnection.IsRemote(nodeObject.QueueManager)){
+            UI.Events.QueueManagerEventsDialog dialog = new UI.Events.QueueManagerEventsDialog(this, nodeObject.QueueManager, nodeObject.Name);
+            dialog.ShowQueue(eventQueue);
             dialog.setVisible(true);
+        }
+    }
+
+    private void browseQueue(DefaultMutableTreeNode node, String queueName){
+        if(node == null){
+            return;
+        }
+        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
+        if(MQConnection.IsRemote(nodeObject.QueueManager)){
+            JOptionPane.showMessageDialog(this, REMOTE_MESSAGES_TIP + ".", "Browse messages", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        TableListObject queue = new TableListObject();
+        queue.ObjectName = queueName;
+        queue.TableType = MQApi.Enums.TableContentType.QueueList;
+        queue.Type = MQApi.Enums.QueueType.Local;
+        BrowseMessageDialog dialog = new BrowseMessageDialog(this, false, nodeObject.QueueManager, queue);
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    // The settings that decide the encryption: those of the intermediate queue manager when it is reached through one
+    private void setUpTls(DefaultMutableTreeNode node){
+        if(node == null){
+            return;
+        }
+        ConnectionDetailModel detail = ((TreeNodeObject) node.getUserObject()).ConnectionDetail;
+        DefaultMutableTreeNode direct = node;
+        for(DefaultMutableTreeNode other : TreeHelper.QueueManagerNodes()){
+            if(detail.IsRemote() && detail.IsThrough(((TreeNodeObject) other.getUserObject()).ConnectionDetail)){
+                direct = other;
+            }
+        }
+        if(!editQueueManager(direct)){
+            return;
+        }
+        java.util.List<DefaultMutableTreeNode> connected = TreeHelper.ConnectedQueueManagerNodes();
+        connected.retainAll(java.util.Arrays.asList(direct, node));
+        if(connected.isEmpty() || JOptionPane.showConfirmDialog(this, "Reconnect now to use the new settings?",
+                "Connection settings", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION){
+            return;
+        }
+        for(DefaultMutableTreeNode target : connected){
+            try {
+                TreeHelper.DisconnectQueueManager(TreeView, target);
+            } catch (MQException ex) {
+                LogWriter.WriteToLog("MainWindow", "setUpTls", ex);
+            }
+            connectQueueManager(target);
         }
     }
 
@@ -1636,25 +1786,14 @@ public class MainWindow extends javax.swing.JFrame {
         }
     }
 
-    // Shows "<queue manager>  ›  <object type>" for the selected tree node
+    // Shows "<queue manager> / <object type>" for the selected tree node
     private void updateContentTitle(){
         DefaultMutableTreeNode node = (DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent();
-        if(node == null || !(node.getUserObject() instanceof TreeNodeObject)){
-            ContentTitleLabel.setText("");
-            return;
-        }
-        TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
-        String title = nodeObject.toString();
-        // A folder takes the name of its queue manager (a queue manager may be shown under another one)
-        javax.swing.tree.TreeNode start = nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager ? null : node.getParent();
-        for(javax.swing.tree.TreeNode parent = start; parent != null; parent = parent.getParent()){
-            Object userObject = ((DefaultMutableTreeNode) parent).getUserObject();
-            if(userObject instanceof TreeNodeObject && ((TreeNodeObject) userObject).Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
-                title = ((TreeNodeObject) userObject).ConnectionDetail.QueueManager + "  ›  " + title;
-                break;
-            }
-        }
-        ContentTitleLabel.setText(title);
+        DefaultMutableTreeNode queueManagerNode = TreeHelper.QueueManagerNodeOf(node);
+        // A folder takes the name of its queue manager
+        ContentTitlePrefixLabel.setText(queueManagerNode == null || queueManagerNode == node ? ""
+                : ((TreeNodeObject) queueManagerNode.getUserObject()).ConnectionDetail.QueueManager + " / ");
+        ContentTitleLabel.setText(node == null ? "" : node.getUserObject().toString());
     }
 
     private void initQueueManagerSetting(){
@@ -1688,9 +1827,12 @@ public class MainWindow extends javax.swing.JFrame {
         JOptionPane.showMessageDialog(this, message, "Error",JOptionPane.ERROR_MESSAGE );
     }
     
-    private void editQueueManager(){
-        ConnectionDetailModel model = TreeHelper.GetCurrentSelectedConnectionDetail(TreeView);
+    /** True when the settings were saved. */
+    private boolean editQueueManager(DefaultMutableTreeNode node){
+        ConnectionDetailModel model = node == null ? null : ((TreeNodeObject) node.getUserObject()).ConnectionDetail;
+        connectionDetailSaved = false;
         if(model != null){
+            editedNode = node;
             queueManagerEditPanelEditMode = true;
            this.HostTextBox.setText(model.Host);
            this.QueueManagerTextBox.setText(model.QueueManager);
@@ -1703,9 +1845,15 @@ public class MainWindow extends javax.swing.JFrame {
            fillViaChoices(model);
            showConnectionDetailDialog("Edit queue manager");
         }
+        return connectionDetailSaved;
     }
     
     private void deleteQueueManagerNode(){
+        ConnectionDetailModel selected = TreeHelper.GetCurrentSelectedConnectionDetail(TreeView);
+        if(selected == null || JOptionPane.showConfirmDialog(this, "Are you sure that you want to delete the connection to " + selected.QueueManager
+                + "?\nThe queue manager itself is not changed.", "Warning", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION){
+            return;
+        }
         ConnectionDetailModel deletedModel =  TreeHelper.DeleteQueueManagerNodeFromTreeView(TreeView);
         ConnectionDetailModels.remove(deletedModel);
         XMLHelper.WriteConnectionModelToXml(ConnectionDetailModels, SettingFilePath);
@@ -1776,8 +1924,8 @@ public class MainWindow extends javax.swing.JFrame {
         dialog.setVisible(true); 
     }
        
-    /** The interval of the automatic refresh, the same for the lists and the queue manager page. */
-    private class AutoRefreshSetting implements UI.Misc.AutoRefreshButton.Setting {
+    /** The interval of the automatic refresh, the same for all the pages. */
+    private class AutoRefreshSetting implements RefreshSplitButton.Setting {
         @Override
         public int Seconds() {
             return autoRefreshSeconds;
@@ -1792,7 +1940,7 @@ public class MainWindow extends javax.swing.JFrame {
                 autoRefreshTimer.setInitialDelay(seconds * 1000);
                 autoRefreshTimer.start();
             }
-            for(UI.Misc.AutoRefreshButton button : new UI.Misc.AutoRefreshButton[]{listAutoRefreshButton, overviewAutoRefreshButton}){
+            for(RefreshSplitButton button : new RefreshSplitButton[]{listRefreshButton, overviewRefreshButton, homeRefreshButton}){
                 if(button != null){
                     button.Update();
                 }
@@ -1810,12 +1958,15 @@ public class MainWindow extends javax.swing.JFrame {
         if(!nodeObject.IsConnected() && nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
             return;
         }
-        if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
+        if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.Home){
+            showHome(true, true);
+        }
+        else if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
             if(!overviewLoading){
                 showQueueManagerOverview(node, true);
             }
         }
-        else if(!listLoading && RefreshButton.isEnabled()){
+        else if(!listLoading && SearchTextField.isEnabled()){
             showTableData(true, true);
         }
     }
@@ -1832,6 +1983,10 @@ public class MainWindow extends javax.swing.JFrame {
             TreeNodeObject nodeObject = (TreeNodeObject)node.getUserObject();           
             if(CurrentUpdateTask != null){
                 CurrentUpdateTask.StopTask();
+            }
+            if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.Home){
+                showHome(loadNewData, quiet);
+                return;
             }
             if(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
                 showQueueManagerOverview(node);
@@ -1883,7 +2038,9 @@ public class MainWindow extends javax.swing.JFrame {
         if(!quiet){
             loadingLayer.Start("Loading " + nodeObject.toString().toLowerCase(java.util.Locale.ROOT) + "…", listNode == node);
         }
-        this.ShowTempObjectToggle.setVisible(nodeObject.Type == TreeNodeObject.TreeNodeObjectType.Queues);
+        boolean queues = nodeObject.Type == TreeNodeObject.TreeNodeObjectType.Queues;
+        queueChips.setVisible(queues);
+        temporaryCheckBox.setVisible(queues);
         // A task that was replaced meanwhile must not end the loading of the page that replaced it
         task.AddTaskActionSuccessListener(e -> {
             if(CurrentUpdateTask != task){
@@ -1891,9 +2048,11 @@ public class MainWindow extends javax.swing.JFrame {
             }
             listNode = node;
             if(isNewData){
-                UpdateTimeStampLabel.setText("Last updated : " + DateTimeHelper.GetCurrentTimeStamp());
+                listUpdated = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
             }
             showContentTableLoading(false);
+            queueChips.UpdateCounts();
+            updateListStatus();
         });
         task.AddTaskActionFailListener(e -> {
             if(CurrentUpdateTask == task){
@@ -1914,6 +2073,33 @@ public class MainWindow extends javax.swing.JFrame {
                 });
             }
         }).start();
+    }
+
+    // "17 queues · updated 20:02:31" below the list
+    private void updateListStatus(){
+        if(listNode == null){
+            UpdateTimeStampLabel.setText(" ");
+            return;
+        }
+        int shown = ContentTable.getRowCount();
+        int total = ContentTable.getModel().getRowCount();
+        String name = objectName(((TreeNodeObject) listNode.getUserObject()).Type);
+        UpdateTimeStampLabel.setText((shown == total ? "" : shown + " of ") + total + " " + name + (total == 1 ? "" : "s") + " · updated " + listUpdated);
+    }
+
+    private static String objectName(TreeNodeObject.TreeNodeObjectType type){
+        switch(type){
+            case Queues:
+                return "queue";
+            case Channel:
+                return "channel";
+            case ChannelAuth:
+                return "channel auth";
+            case Pub:
+                return "topic";
+            default:
+                return "subscription";
+        }
     }
 
     private void exportProperties(MQObjectType type){
@@ -1963,7 +2149,10 @@ public class MainWindow extends javax.swing.JFrame {
             String fileName = file.getPath();
             MQSubListResult inactiveSubs = MQPCF.GetInactiveSubList(TreeHelper.GetCurrentSelectedQueueManager(TreeView));
             
-            if(inactiveSubs.QuerySuccess){
+            if(inactiveSubs.QuerySuccess && inactiveSubs.DataModels.isEmpty()){
+                JOptionPane.showMessageDialog(this, "There are no inactive subscriptions.", "Inactive subscriptions", JOptionPane.INFORMATION_MESSAGE);
+            }
+            else if(inactiveSubs.QuerySuccess){
                 try{
                     TextWriter.WriteModelToCSV((ArrayList<Object>)(Object)inactiveSubs.DataModels, fileName, false);
                     JOptionPane.showMessageDialog(this, "File saved successfully.", "Success", JOptionPane.INFORMATION_MESSAGE);
@@ -2192,7 +2381,12 @@ public class MainWindow extends javax.swing.JFrame {
     private void deleteQueue(){
         MQQueueManager queueManager = TreeHelper.GetCurrentSelectedQueueManager(TreeView);
         TableListObject selectedObject = TableHelper.GetCurrentTableSelectRowObject(ContentTable); 
-        int dialogResult = JOptionPane.showConfirmDialog (this, "Are you sure that you want to delete queue " + selectedObject.ObjectName +"?","Warning",JOptionPane.YES_NO_OPTION);
+        String messages = "";
+        if(selectedObject.Type == QueueType.Local){
+            int depth = MQUtility.GetQueueDepth(queueManager, selectedObject.ObjectName);
+            messages = depth == 0 ? "" : depth == 1 ? "\nThe message on it will be deleted too." : "\nThe " + depth + " messages on it will be deleted too.";
+        }
+        int dialogResult = JOptionPane.showConfirmDialog (this, "Are you sure that you want to delete queue " + selectedObject.ObjectName +"?" + messages,"Warning",JOptionPane.YES_NO_OPTION);
         if(dialogResult == JOptionPane.YES_OPTION){
             MQCommandResult result = MQPCF.DeleteQueue(queueManager, selectedObject.ObjectName, (QueueType)selectedObject.Type);
             if(result.QuerySuccess){
@@ -2208,7 +2402,7 @@ public class MainWindow extends javax.swing.JFrame {
     private void deleteChannel(){
         MQQueueManager queueManager = TreeHelper.GetCurrentSelectedQueueManager(TreeView);
         TableListObject selectedObject = TableHelper.GetCurrentTableSelectRowObject(ContentTable); 
-        int dialogResult = JOptionPane.showConfirmDialog (this, "Are you sure that you want to delete queue " + selectedObject.ObjectName +"?","Warning",JOptionPane.YES_NO_OPTION);
+        int dialogResult = JOptionPane.showConfirmDialog (this, "Are you sure that you want to delete channel " + selectedObject.ObjectName +"?","Warning",JOptionPane.YES_NO_OPTION);
         if(dialogResult == JOptionPane.YES_OPTION){
             MQCommandResult result = MQPCF.DeleteChannel(queueManager, selectedObject.ObjectName);
             if(result.QuerySuccess){
@@ -2228,6 +2422,7 @@ public class MainWindow extends javax.swing.JFrame {
         pendingSearch = null;
         this.SearchTextField.setText(search);
         this.activedSearchString = search;
+        queueChips.Reset();
         showTableData(true);
     }    
     
@@ -2236,30 +2431,21 @@ public class MainWindow extends javax.swing.JFrame {
         if(!isLoading){
             loadingLayer.Stop();
         }
-        if(TreeHelper.ShowSearchBarForCurrentNote(TreeView) && !isLoading){
-            this.RefreshButton.setEnabled(true);
-            this.ShowSystemObjectToggleButton.setEnabled(true);
-            this.ShowTempObjectToggle.setEnabled(true);
-            this.SearchButton.setEnabled(true);
-            this.SearchTextField.setEnabled(true);
+        boolean enabled = TreeHelper.ShowSearchBarForCurrentNote(TreeView) && !isLoading;
+        if(listRefreshButton != null){
+            listRefreshButton.SetRefreshEnabled(enabled);
         }
-        else{
-            this.RefreshButton.setEnabled(false);
-            this.ShowSystemObjectToggleButton.setEnabled(false);
-            this.ShowTempObjectToggle.setEnabled(false);
-            this.SearchButton.setEnabled(false);
-            this.SearchTextField.setEnabled(false);
-            this.UpdateTimeStampLabel.setText("");
+        for(javax.swing.JComponent filter : new javax.swing.JComponent[]{ShowSystemObjectToggleButton, ShowTempObjectToggle, systemCheckBox, temporaryCheckBox, SearchTextField}){
+            filter.setEnabled(enabled);
         }
     }
     
     // Opens the connection in the background so the window stays responsive while connecting
-    private void connectSelectedQueueManager(){
-        final DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent();
-        if(selectedNode == null || connectingNodes.contains(selectedNode)){
+    private void connectQueueManager(final DefaultMutableTreeNode node){
+        if(node == null || connectingNodes.contains(node)){
             return;
         }
-        final TreeNodeObject nodeObject = (TreeNodeObject) selectedNode.getUserObject();
+        final TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
         if(nodeObject.IsConnected()){
             return;
         }
@@ -2287,14 +2473,15 @@ public class MainWindow extends javax.swing.JFrame {
                 return;
             }
         }
-        connectingNodes.add(selectedNode);
+        connectingNodes.add(node);
         nodeObject.Connecting = true;
         nodeObject.LastError = null;
-        TreeHelper.RepaintNode(TreeView, selectedNode);
+        TreeHelper.RepaintNode(TreeView, node);
         treeLayer.ConnectingChanged();
-        if(overviewNode == selectedNode){
+        if(overviewNode == node){
             overviewPanel.ShowConnecting(nodeObject.ConnectionDetail.QueueManager);
         }
+        refreshHome();
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         final ConnectionDetailModel connectionDetail = nodeObject.ConnectionDetail;
         new SwingWorker<MQQueueManager, Void>() {
@@ -2305,12 +2492,18 @@ public class MainWindow extends javax.swing.JFrame {
 
             @Override
             protected void done() {
-                connectingNodes.remove(selectedNode);
+                connectingNodes.remove(node);
                 nodeObject.Connecting = false;
                 setCursor(Cursor.getDefaultCursor());
                 try {
-                    TreeHelper.AddConnectedQueueManagerNode(TreeView, selectedNode, get());
-                    showTableData(true);
+                    TreeHelper.AddConnectedQueueManagerNode(TreeView, node, get());
+                    if(TreeHelper.IsHomeSelected(TreeView)){
+                        loadSummary(node);
+                        refreshHome();
+                    }
+                    else{
+                        showTableData(true);
+                    }
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException ex) {
@@ -2322,10 +2515,11 @@ public class MainWindow extends javax.swing.JFrame {
                     else{
                         nodeObject.LastError = reason != 0 ? UI.Misc.CustomTreeRender.ShortReason(reason) : "Connection failed";
                     }
-                    TreeHelper.RepaintNode(TreeView, selectedNode);
-                    if(overviewNode == selectedNode){
+                    TreeHelper.RepaintNode(TreeView, node);
+                    if(overviewNode == node){
                         overviewPanel.ShowNotConnected(connectionDetail.QueueManager, connectionDetail.Address());
                     }
+                    refreshHome();
                     if(ex.getCause() instanceof MQException){
                         MQException mqEx = (MQException) ex.getCause();
                         LogWriter.WriteToLog("MainWindow", "getTreeViewQueueManagerPopupMenu", mqEx);
@@ -2361,8 +2555,8 @@ public class MainWindow extends javax.swing.JFrame {
             java.awt.Rectangle rowBounds = row < 0 ? null : TreeView.getRowBounds(row);
             TreePath pathForLocation = rowBounds != null && evt.getY() >= rowBounds.y && evt.getY() < rowBounds.y + rowBounds.height
                     ? TreeView.getPathForRow(row) : null;
-            if(pathForLocation == null || TreeHelper.IsSection(pathForLocation.getLastPathComponent())){
-                // Empty space or a section header: only "Add queue manager", the selection stays
+            if(pathForLocation == null || ((DefaultMutableTreeNode) pathForLocation.getLastPathComponent()).getLevel() == 1){
+                // Empty space, a section header or "All queue managers": only "Add queue manager", the selection stays
                 getTreeViewQueueManagerFolderPopupMenu().show(evt.getComponent(), evt.getPoint().x, evt.getPoint().y);
                 return;
             }
@@ -2412,7 +2606,7 @@ public class MainWindow extends javax.swing.JFrame {
             ConnectionDetailModels.add(connectionDetail);
         }
         else{
-            ConnectionDetailModel model = TreeHelper.GetCurrentSelectedConnectionDetail(TreeView);
+            ConnectionDetailModel model = ((TreeNodeObject) editedNode.getUserObject()).ConnectionDetail;
             // The queue managers administered through this one, to give them its new settings
             java.util.List<ConnectionDetailModel> throughThis = new ArrayList<>();
             for(ConnectionDetailModel other : ConnectionDetailModels){
@@ -2437,11 +2631,16 @@ public class MainWindow extends javax.swing.JFrame {
                     other.ConnectThrough(model);
                 }
             }
-            TreeHelper.RefreshTreeView(TreeView, model);
+            TreeHelper.RefreshTreeView(TreeView, editedNode, model);
+            if(overviewNode == editedNode && !((TreeNodeObject) editedNode.getUserObject()).IsConnected()){
+                showTableData(false); // its name and address
+            }
         }
         XMLHelper.WriteConnectionModelToXml(ConnectionDetailModels, SettingFilePath);
+        connectionDetailSaved = true;
         ConnectionDetailDialog.setVisible(false);  
-        
+        updateContentTitle();
+        refreshHome();
     }//GEN-LAST:event_AddtButtonActionPerformed
 
     private void ContentTableMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_ContentTableMouseClicked
@@ -2573,11 +2772,17 @@ public class MainWindow extends javax.swing.JFrame {
         XMLHelper.WriteSettingModelToXml(settingsModel);
         UI.Helpers.SelectionStyle.Apply();
         FlatLaf.updateUI();
-        // The list and the overview page take turns in the same scroll pane: the one not shown is
+        // The list and the other pages take turns in the same scroll pane: the one not shown is
         // outside the window and would keep the previous theme
         SwingUtilities.updateComponentTreeUI(ContentTable);
         SwingUtilities.updateComponentTreeUI(ContentTable.getTableHeader());
         SwingUtilities.updateComponentTreeUI(overviewPanel);
+        SwingUtilities.updateComponentTreeUI(homePanel);
+        // Some of their colors are chosen when they are filled
+        refreshHome();
+        if(overviewNode != null && overviewData != null && !overviewLoading){
+            overviewPanel.ShowOverview(((TreeNodeObject) overviewNode.getUserObject()).ConnectionDetail.QueueManager, overviewData);
+        }
     }
      
     private void importFromMQExplorer(){
@@ -2589,6 +2794,8 @@ public class MainWindow extends javax.swing.JFrame {
             TreeHelper.AddQueueManagerNodeToTreeView(TreeView, connection);
             ConnectionDetailModels.add(connection);
         }
+        TreeHelper.SelectHome(TreeView);
+        refreshHome();
         XMLHelper.WriteConnectionModelToXml(ConnectionDetailModels, SettingFilePath);
     }
 

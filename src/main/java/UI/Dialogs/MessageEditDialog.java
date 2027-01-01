@@ -9,7 +9,6 @@ import MQApi.Enums.LogType;
 import MQApi.Logs.LogWriter;
 import MQApi.Models.MQMessageIdModel;
 import MQApi.Utilities.MQUtility;
-import MQApi.Utilities.CodeConverter;
 import UI.Helpers.XMLHelper;
 import UI.Models.ComboBoxItemModel;
 import com.ibm.mq.MQException;
@@ -140,7 +139,7 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
             public void run() {
                 try {
                     if(isNew == false){
-                        MQMessage selectedMessage = MQUtility.GetMessage(queueManager, queueName, messageId, false, asEBCDIC);
+                        MQMessage selectedMessage = MQUtility.GetMessage(queueManager, queueName, messageId, false);
                         message = selectedMessage;
                     }
                     else{
@@ -206,11 +205,11 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
             content = MQUtility.GetMessageStringContent(message, null); 
         }
         else{
-            content = CodeConverter.convertEBDICtoASCII(message);
+            content = MQUtility.GetMessageEbcdicContent(message);
         }
 
-       
-        readOnlyContent = false;
+        // Read as EBCDIC the message is only looked at: it does not say so, and would be sent back in its own character set
+        readOnlyContent = asEBCDIC;
         String pcf = asEBCDIC ? null : MQUtility.DecodePcf(message);
         if(pcf != null){
             content = pcf;
@@ -335,7 +334,7 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
         message.applicationIdData = this.ApplicationIdDataTextField.getText().trim();
         message.applicationOriginData = this.ApplicationOriginDataTextField.getText().trim();
         message.backoutCount = Integer.parseInt(this.BackoutSpinner.getValue().toString());
-        message.characterSet = getComboBoxValue(this.CharacterSetCombobox);
+        message.characterSet = selectedCharacterSet();
         message.expiry = Integer.parseInt(this.ExpirySpinner.getValue().toString());
         message.feedback = getComboBoxValue(this.FeedbackCombobox);
         message.format = this.FormatTextField.getText().trim();
@@ -358,7 +357,21 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
         }
     }
     
-    private void updateMessage(final MQMessage message){
+    // "Queue manager" is its actual character set: the text has to be written in it
+    private int selectedCharacterSet(){
+        int selected = getComboBoxValue(this.CharacterSetCombobox);
+        if(selected != MQConstants.MQCCSI_Q_MGR){
+            return selected;
+        }
+        try {
+            return queueManager.getCharacterSet();
+        } catch (MQException ex) {
+            LogWriter.WriteToLog("MessageEditDialog", "selectedCharacterSet", ex);
+            return MQUtility.UTF8_CCSID;
+        }
+    }
+
+    private void updateMessage(){
         
         Thread thread = new Thread(new Runnable() {
             @Override
@@ -376,18 +389,22 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
                     else{
                         MQUtility.PutMessage(queueManager, queueName, message);
                     }
+                    if(!isNew){
+                        // The edited message has a new token: another update finds it with its ids
+                        messageId.MessageToken = null;
+                    }
                     finishLoading(true);
                     JOptionPane.showMessageDialog(component, isNew ? "Message has been added":"Message has been updated", "Success", JOptionPane.INFORMATION_MESSAGE);
                 } catch (MQException ex) {
-                    finishLoading(true);
+                    finishLoading(false);
                     Logger.getLogger(MessageEditDialog.class.getName()).log(Level.SEVERE, null, ex);
                     JOptionPane.showMessageDialog(component, MQUtility.getMQReturnMessage(ex.getCompCode(), ex.getReason()), "Error", JOptionPane.ERROR_MESSAGE);
                 } catch (IOException ex) {
-                    finishLoading(true);
+                    finishLoading(false);
                     Logger.getLogger(MessageEditDialog.class.getName()).log(Level.SEVERE, null, ex);
                     JOptionPane.showMessageDialog(component, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 } catch (Exception ex) {
-                    finishLoading(true);
+                    finishLoading(false);
                     Logger.getLogger(MessageEditDialog.class.getName()).log(Level.SEVERE, null, ex);
                     JOptionPane.showMessageDialog(component, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
@@ -398,21 +415,22 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
         thread.start();
     }
     
-    private void updateMessageObject(){
-        try {
-            String text = payloadToSend(ContentEditorPane.getText());
-            if(isNew == false){
-                // The headers (DLH, RFH2...) are kept: only the data is replaced
-                MQUtility.ReplaceText(message, text, () -> setMessageMQMD(message));
+    private void updateMessageObject() throws IOException, MQException{
+        String text = payloadToSend(ContentEditorPane.getText());
+        if(isNew){
+            message = new MQMessage();
+        }
+        // The properties first: with them the data is sent in UTF-8
+        propertiesPanel.Apply(message);
+        // The headers (DLH, RFH2...) are kept: only the data is replaced
+        MQUtility.ReplaceText(message, text, () -> {
+            if(isNew){
+                message.characterSet = MQUtility.UTF8_CCSID;
             }
             else{
-                message.writeString(text);
-                message.format = "MQSTR";
+                setMessageMQMD(message);
             }
-            propertiesPanel.Apply(message);
-        } catch (IOException | MQException ex) {
-            Logger.getLogger(MessageEditDialog.class.getName()).log(Level.SEVERE, null, ex);
-        }
+        });
     }
     
     /**
@@ -451,9 +469,9 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
         this.MessagePanel.setEnabled(true);
         this.ContentEditorPane.setEnabled(true);
         this.ContentTypeSelectComboBox.setEnabled(true);
-        if(isNew){
+        // The text stays when the message could not be put
+        if(isNew && fireEvent){
             this.ContentEditorPane.setText("");
-            message = new MQMessage();
         }
         if(fireEvent){
             FireActionEvent();
@@ -1236,7 +1254,7 @@ public class MessageEditDialog extends ObjectPropertiesDialogBase {
             JOptionPane.showMessageDialog(component, propertiesProblem, "Error", JOptionPane.ERROR_MESSAGE);
         }
         else{
-            updateMessage(message);
+            updateMessage();
         }
     }//GEN-LAST:event_UpdateButtonActionPerformed
 

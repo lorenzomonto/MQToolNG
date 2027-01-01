@@ -76,13 +76,13 @@ public class MQPubListResult extends MQQueryResultBase  {
         public Integer DefPersistenceValue; 
         @MQObjectListtAnnotation(DisplayName = "Default persistence", MQConstant = MQConstants.MQIA_TOPIC_DEF_PERSISTENCE, VarType = VariableType.Text, QueryType = QueryType.PubDetail, GetValue = false)
         public String DefPersistence; 
-        @MQObjectListtAnnotation(DisplayName = "Default prioroty", MQConstant = MQConstants.MQIA_DEF_PRIORITY, VarType = VariableType.Number, QueryType = QueryType.PubDetail)
+        @MQObjectListtAnnotation(DisplayName = "Default priority", MQConstant = MQConstants.MQIA_DEF_PRIORITY, VarType = VariableType.Number, QueryType = QueryType.PubDetail)
         public Integer DefPriority; 
         @MQObjectListtAnnotation(DisplayName = "Durable model Q name", MQConstant = MQConstants.MQCA_MODEL_DURABLE_Q, VarType = VariableType.Text, QueryType = QueryType.PubDetail)
-        public Integer DurableModelQName;
-        @MQObjectListtAnnotation(DisplayName = "Durable Subscriotions", MQConstant = MQConstants.MQIA_TOPIC_DEF_PERSISTENCE, VarType = VariableType.Number, QueryType = QueryType.PubDetail, ShowOnTable = false, ShowOnCSV = false)
+        public String DurableModelQName;
+        @MQObjectListtAnnotation(DisplayName = "Durable subscriptions", MQConstant = MQConstants.MQIA_DURABLE_SUB, VarType = VariableType.Number, QueryType = QueryType.PubDetail, ShowOnTable = false, ShowOnCSV = false)
         public Integer DurableSubscriptionsValue; 
-        @MQObjectListtAnnotation(DisplayName = "Durable Subscriotions", MQConstant = MQConstants.MQIA_TOPIC_DEF_PERSISTENCE, VarType = VariableType.Text, QueryType = QueryType.PubDetail, GetValue = false)
+        @MQObjectListtAnnotation(DisplayName = "Durable subscriptions", MQConstant = MQConstants.MQIA_DURABLE_SUB, VarType = VariableType.Text, QueryType = QueryType.PubDetail, GetValue = false)
         public String DurableSubscriptions;        
         @MQObjectListtAnnotation(DisplayName = "Alteration date", MQConstant = MQConstants.MQCA_ALTERATION_DATE, VarType = VariableType.Text, QueryType = QueryType.PubDetail)
         public String AlterationDate;   

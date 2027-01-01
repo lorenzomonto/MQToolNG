@@ -55,7 +55,7 @@ public class MQQueuePropertyModel extends MQObjectPropertyModel{
     public Integer DefaultPutResponse;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIA_PROPERTY_CONTROL, VarType = VariableType.Number)
     public Integer PropertyControl;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCA_CUSTOM, VarType = VariableType.Text, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCA_CUSTOM, VarType = VariableType.Text)
     public String Custom;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCA_CLUS_CHL_NAME, VarType = VariableType.Text)
     public String ClusterChannelName;
@@ -105,7 +105,7 @@ public class MQQueuePropertyModel extends MQObjectPropertyModel{
     public Integer BackoutThreshold;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIA_HARDEN_GET_BACKOUT, VarType = VariableType.Number)
     public Integer HardenGetBackout;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIA_NPM_CLASS, VarType = VariableType.Number, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIA_NPM_CLASS, VarType = VariableType.Number)
     public Integer NonPersistentMessageClass;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIA_MONITORING_Q, VarType = VariableType.Number)
     public Integer QueueMonitoring;

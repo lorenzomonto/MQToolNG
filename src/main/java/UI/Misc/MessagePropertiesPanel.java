@@ -105,7 +105,7 @@ public class MessagePropertiesPanel extends JPanel {
             try {
                 value(row);
             } catch (IllegalArgumentException ex) {
-                return "The value of property " + name + " is not a " + model.getValueAt(row, 1) + ": " + model.getValueAt(row, 2);
+                return "The value of property " + name + " is not of type " + model.getValueAt(row, 1) + ": " + model.getValueAt(row, 2);
             }
         }
         return null;
@@ -122,7 +122,11 @@ public class MessagePropertiesPanel extends JPanel {
             }
         }
         for (int row = 0; row < model.getRowCount(); row++) {
-            message.setObjectProperty(String.valueOf(model.getValueAt(row, 0)).trim(), value(row));
+            String name = String.valueOf(model.getValueAt(row, 0)).trim();
+            message.setObjectProperty(name, value(row));
+            if (!loaded.contains(name)) {
+                loaded.add(name);
+            }
         }
     }
 

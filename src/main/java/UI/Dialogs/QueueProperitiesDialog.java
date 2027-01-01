@@ -2173,6 +2173,7 @@ public class QueueProperitiesDialog extends ObjectPropertiesDialogBase {
         }
         if(model.DefinitionType != null){
             setComboBoxValue(DefinitionTypeComboBox, model.DefinitionType);
+            this.DefinitionTypeComboBox.setEnabled(model.Type == MQConstants.MQQT_MODEL);
         }
         else{
             this.DefinitionTypeLabel.setVisible(false);
@@ -2541,8 +2542,8 @@ public class QueueProperitiesDialog extends ObjectPropertiesDialogBase {
         model.Custom = getTextFieldValue(this.CustomTextBox);
         model.ClusterChannelName = getTextFieldValue(this.ClusterChannelNameTextField);
         
-        model.ClusterName = getTextFieldValue(this.ShareInClusterTextField);
-        model.ClusterNamelist = getTextFieldValue(this.ShareInListClusterTextField);
+        model.ClusterName = clusterValue(this.ShareInClusterRadioButton, this.ShareInClusterTextField);
+        model.ClusterNamelist = clusterValue(this.ShareInListClusterRadioButton, this.ShareInListClusterTextField);
         model.DefBind = getComboBoxValue(this.DefaultBindTypeComboBox);
         model.CLWLQueueRank = getSpinnerBoxValue(this.CLWLRankSpinner);
         model.CLWLQueuePriority = getSpinnerBoxValue(this.CLWLPrioritySpinner);

@@ -60,6 +60,8 @@ public class QueueMonitorDialog extends DialogBase {
             Logger.getLogger(this.getClass().getName()).log(Level.SEVERE, null, ex);
         };
         QueueManagerLabel.setText(queueManagerName);
+        jLabel3.setText("Interval (minutes):");
+        jLabel3.setPreferredSize(null);
         this.ProgressBar.setVisible(false);
         this.StopButton.setEnabled(false);
         this.ProgressBar.setIndeterminate(true);

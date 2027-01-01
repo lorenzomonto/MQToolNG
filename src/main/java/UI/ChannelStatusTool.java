@@ -8,12 +8,23 @@ package UI;
 import Tasks.CheckChannelTask;
 import MQApi.Models.Query.ConnectionDetailModel;
 import UI.Dialogs.DialogBase;
+import UI.Dialogs.TlsSettingsPanel;
 import UI.ReferenceObjects.ToolStatusReference;
+import java.awt.BorderLayout;
+import java.awt.Container;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import javax.swing.BorderFactory;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPasswordField;
+import javax.swing.JTextField;
 
 /**
  *
@@ -26,9 +37,13 @@ public class ChannelStatusTool extends DialogBase  {
      */
     private ToolStatusReference ref; 
     private CheckChannelTask task;
+    private final JTextField UserTextField = new JTextField(20);
+    private final JPasswordField PasswordTextField = new JPasswordField(20);
+    private final TlsSettingsPanel tlsPanel = new TlsSettingsPanel();
     public ChannelStatusTool(java.awt.Frame parent, boolean modal, ToolStatusReference ref) {
         super(parent, modal, null, null);
         initComponents();
+        addAccessPanel();
         this.setTitle("Channel Status Tool");
         this.HostTextField.setText("");
         this.ChannelTextField.setText("SYSTEM.ADMIN.SVRCONN");
@@ -241,6 +256,38 @@ public class ChannelStatusTool extends DialogBase  {
         // TODO add your handling code here:
     }//GEN-LAST:event_formWindowClosed
     
+    // User, password and TLS, at the right of the fields of the form
+    private void addAccessPanel(){
+        JPanel access = new JPanel(new GridBagLayout());
+        GridBagConstraints c = new GridBagConstraints();
+        c.fill = GridBagConstraints.HORIZONTAL;
+        c.insets = new Insets(0, 0, 8, 12);
+        c.gridy = 0;
+        access.add(new JLabel("User:"), c);
+        c.gridy = 1;
+        access.add(new JLabel("Password:"), c);
+        c.gridx = 1;
+        c.weightx = 1;
+        c.insets = new Insets(0, 0, 8, 0);
+        access.add(PasswordTextField, c);
+        c.gridy = 0;
+        access.add(UserTextField, c);
+        c.gridx = 0;
+        c.gridy = 2;
+        c.gridwidth = 2;
+        access.add(tlsPanel, c);
+        JPanel side = new JPanel(new BorderLayout());
+        side.setBorder(BorderFactory.createEmptyBorder(20, 24, 11, 27));
+        side.add(access, BorderLayout.NORTH);
+        
+        Container form = getContentPane();
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(form, BorderLayout.CENTER);
+        content.add(side, BorderLayout.EAST);
+        setContentPane(content);
+        pack();
+    }
+    
     private boolean VarifyInput(){
         boolean isValid = true;
         String port = this.PortTextField.getText();
@@ -283,6 +330,9 @@ public class ChannelStatusTool extends DialogBase  {
            connection.Port = "1414"; 
         }
         connection.QueueManager = this.QueueManagerTextField.getText();
+        connection.User = this.UserTextField.getText();
+        connection.Password = new String(this.PasswordTextField.getPassword());
+        tlsPanel.Save(connection);
         
         return connection;
     }
@@ -296,6 +346,9 @@ public class ChannelStatusTool extends DialogBase  {
         this.ConnectButton.setEnabled(value);
         this.RepeatCheckBox.setEnabled(value);
         this.DisplayTopTextField.setEnabled(value);
+        this.UserTextField.setEnabled(value);
+        this.PasswordTextField.setEnabled(value);
+        tlsPanel.SetEditable(value);
     }
     /**
      * @param args the command line arguments

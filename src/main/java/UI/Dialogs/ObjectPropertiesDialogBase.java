@@ -14,6 +14,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
+import javax.swing.JRadioButton;
 import javax.swing.JSpinner;
 import javax.swing.JTextField;
 
@@ -45,6 +46,7 @@ public abstract class ObjectPropertiesDialogBase extends DialogBase{
         dialog.setVisible(true);        
     }
     
+    // A value without an item of its own gets one: otherwise the dialog would send the one of the selected item
     protected void setComboBoxValue(JComboBox box, Integer value){
         DefaultComboBoxModel model = (DefaultComboBoxModel)box.getModel();
         for(int i = 0 ; i < model.getSize(); i++){
@@ -54,6 +56,9 @@ public abstract class ObjectPropertiesDialogBase extends DialogBase{
                 return;
             }
         }
+        ComboBoxItemModel other = new ComboBoxItemModel("Other (" + value + ")", value);
+        model.addElement(other);
+        box.setSelectedItem(other);
     }
     
     protected Integer getComboBoxValue(JComboBox box){
@@ -66,6 +71,11 @@ public abstract class ObjectPropertiesDialogBase extends DialogBase{
     
     protected String getTextFieldValue(JTextField field){
         return field.isVisible() ? field.getText(): null;
+    }
+    
+    // Only the field of the selected choice counts, whatever the other one still shows
+    protected String clusterValue(JRadioButton choice, JTextField field){
+        return field.isVisible() ? (choice.isSelected() ? field.getText() : "") : null;
     }
     
     protected String[] getTextFieldArrayValue(JTextField field){

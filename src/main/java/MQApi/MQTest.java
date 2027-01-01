@@ -91,7 +91,7 @@ public class MQTest {
         }
     }
     
-    public static void test2(MQQueueManager queueManager, String queueName){
+    public static void test2(MQQueueManager queueManager, String queueName) throws MQException{
         for(int i = 0; i < 50000; i++){
             MQMessage message = new MQMessage();
             String content = String.valueOf(i);
@@ -117,7 +117,7 @@ public class MQTest {
     
     }
     
-    public static void test4(MQQueueManager queueManager, String queueName){
+    public static void test4(MQQueueManager queueManager, String queueName) throws MQException{
         
         FileReader input = null;
         MQOuputModel model = new MQOuputModel();
@@ -182,7 +182,7 @@ public class MQTest {
         
     }
     
-    public static void test5(MQQueueManager queueManager, String queueName){
+    public static void test5(MQQueueManager queueManager, String queueName) throws MQException{
         
         FileReader input = null;
         MQOuputModel model = new MQOuputModel();

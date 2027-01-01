@@ -3,6 +3,8 @@ package MQApi.Utilities;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ibm.mq.MQMessage;
 import com.ibm.mq.constants.MQConstants;
@@ -77,5 +79,44 @@ class ReplaceTextTest {
 
         assertEquals(MQConstants.MQFMT_STRING, message.format);
         assertEquals("plain", MQUtility.GetMessageStringContent(message, null));
+    }
+
+    @Test
+    void textOutsideTheCharacterSetLeavesTheMessageAsItWas() throws Exception {
+        MQMessage message = new MQMessage();
+        message.format = MQConstants.MQFMT_STRING;
+        message.characterSet = 819;
+        message.writeString("old");
+
+        Exception error = assertThrows(Exception.class, () -> MQUtility.ReplaceText(message, "10 €", () -> {}));
+
+        assertTrue(error.getMessage().contains("€"), error.getMessage());
+        assertEquals("old", MQUtility.GetMessageStringContent(message, null));
+    }
+
+    @Test
+    void formatOfTheApplicationIsKept() throws Exception {
+        MQMessage message = new MQMessage();
+        message.format = "MYFMT";
+        message.characterSet = 1208;
+        message.writeString("old");
+
+        MQUtility.ReplaceText(message, "10 €", () -> {});
+
+        assertEquals("MYFMT", message.format.trim());
+        assertArrayEquals("10 €".getBytes("UTF-8"), data(message));
+    }
+
+    @Test
+    void textOfAMessageWithPropertiesIsUtf8() throws Exception {
+        MQMessage message = new MQMessage();
+        message.format = MQConstants.MQFMT_STRING;
+        message.characterSet = 819;
+        message.setStringProperty("color", "blue");
+
+        MQUtility.ReplaceText(message, "città", () -> {});
+
+        assertEquals(1208, message.characterSet);
+        assertArrayEquals("città".getBytes("UTF-8"), data(message));
     }
 }

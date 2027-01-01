@@ -5,6 +5,8 @@
  */
 package UI;
 
+import MQApi.Logs.LogWriter;
+import java.nio.file.NoSuchFileException;
 import static UI.Dialogs.BackupRestoreMessageDialog.Usage_SaveMsgContent;
 import UI.Dialogs.DialogBase;
 import UI.Helpers.MQCommandParser;
@@ -211,7 +213,8 @@ public class SaveQMGRToCSVConverter extends DialogBase {
     }
     
     private void convert(){
-        final String outputPath = outputTextField.getText();
+        final String output = outputTextField.getText().trim();
+        final String outputPath = output.isEmpty() || output.toLowerCase().endsWith(".csv") ? output : output + ".csv";
         final Component comp = this;
         if(inputfiles == null || inputfiles.length < 1){
             JOptionPane.showMessageDialog(this, "Please select SaveQmgr files", "Error",JOptionPane.ERROR_MESSAGE );
@@ -224,8 +227,16 @@ public class SaveQMGRToCSVConverter extends DialogBase {
 
                 @Override
                 public void run() {
-                    MQCommandParser.ProcessFiles(inputfiles, outputPath, ProgressBar);
-                    JOptionPane.showMessageDialog(comp, "Result has been save to " + outputPath , "Success",JOptionPane.INFORMATION_MESSAGE );
+                    try{
+                        MQCommandParser.ProcessFiles(inputfiles, outputPath, ProgressBar);
+                    }
+                    catch(Exception ex){
+                        LogWriter.WriteToLog("SaveQMGRToCSVConverter", "convert", ex);
+                        JOptionPane.showMessageDialog(comp, ex instanceof NoSuchFileException ? "File not found: " + ex.getMessage() : ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+                        inprogreas(false);
+                        return;
+                    }
+                    JOptionPane.showMessageDialog(comp, "Result has been saved to " + outputPath , "Success",JOptionPane.INFORMATION_MESSAGE );
                     inprogreas(false);
                     Close();
                 }

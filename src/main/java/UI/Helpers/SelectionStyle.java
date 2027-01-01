@@ -3,6 +3,7 @@ package UI.Helpers;
 import com.formdev.flatlaf.FlatLaf;
 import java.awt.Color;
 import javax.swing.UIManager;
+import javax.swing.plaf.ColorUIResource;
 
 /**
  * Selection colors of tables, trees and lists: a light tint of the accent color with the normal text
@@ -35,8 +36,9 @@ public class SelectionStyle {
         return selectionForeground != null && !selectionForeground.equals(foreground);
     }
 
+    // A UI resource, or the tables would keep it with the next theme
     private static Color mix(Color a, Color b, float amount) {
-        return new Color(
+        return new ColorUIResource(
                 Math.round(a.getRed() * amount + b.getRed() * (1 - amount)),
                 Math.round(a.getGreen() * amount + b.getGreen() * (1 - amount)),
                 Math.round(a.getBlue() * amount + b.getBlue() * (1 - amount)));

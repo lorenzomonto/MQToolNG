@@ -6,9 +6,7 @@
 package UI.Misc;
 
 import UI.Helpers.IconManager;
-import UI.Helpers.TreeHelper;
 import UI.Models.TreeNodeObject;
-import UI.Models.TreeNodeObject.TreeNodeObjectType;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Component;
@@ -19,86 +17,56 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Arc2D;
-import java.awt.geom.Ellipse2D;
 import java.util.Locale;
-import javax.swing.BorderFactory;
+import javax.swing.Icon;
 import javax.swing.JComponent;
-import javax.swing.JLabel;
 import javax.swing.JTree;
 import javax.swing.UIManager;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
+import javax.swing.tree.TreeCellRenderer;
 
 /**
- * Rows of the queue manager list: section headers, one row per queue manager (status dot, name,
- * address or last connection error) and the object folders. The version and the quick actions on
- * the right side are painted by {@link QueueManagerTreeLayer}.
+ * Rows of the queue manager list: all the queue managers, section headers, one row per queue manager
+ * (icon, name, address or last connection error) and the object folders. The arrows that open and
+ * close a row and the quick actions are painted by {@link QueueManagerTreeLayer}.
  *
  * @author jzhou
  */
-public class CustomTreeRender extends DefaultTreeCellRenderer {
+public class CustomTreeRender implements TreeCellRenderer {
     public static final Color GREEN = new Color(0x22A06B);
     public static final Color RED = new Color(0xE5484D);
-    static final int ROW_HEIGHT = 26;
-    private static final int SECTION_HEIGHT = 30;
+    static final int ROW_HEIGHT = 32;
+    private static final int SECTION_HEIGHT = 32;
+    // Left side of the icon of each kind of row
+    private static final int HOME_X = 16;
+    private static final int SECTION_X = 16;
+    private static final int QUEUE_MANAGER_X = 34;
+    private static final int FOLDER_X = 57;
+    private static final int SUB_FOLDER_X = 80;
 
-    IconManager iconManager = new IconManager();
-    private final JLabel sectionLabel = new JLabel();
-    private final QueueManagerRow queueManagerRow = new QueueManagerRow();
+    private final Row row = new Row();
 
-    @Override
-    public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded, boolean leaf, int row,boolean hasFocus) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        if(nodeInfo.Type == TreeNodeObjectType.QueueManagerFolder){
-            return section(tree, (DefaultMutableTreeNode) value, nodeInfo);
+    /** Left side of the icon of a row; the arrow goes before it. */
+    static int IconX(TreeNodeObject node){
+        switch(node.Type){
+            case Home:
+                return HOME_X;
+            case QueueManagerFolder:
+                return SECTION_X;
+            case QueueManager:
+                return QUEUE_MANAGER_X;
+            case ChannelAuth:
+                return SUB_FOLDER_X;
+            default:
+                return FOLDER_X;
         }
-        if(nodeInfo.Type == TreeNodeObjectType.QueueManager){
-            queueManagerRow.set(tree, nodeInfo, sel && tree.isFocusOwner() && strongSelection(tree));
-            return queueManagerRow;
-        }
-        super.getTreeCellRendererComponent(tree, value, sel,expanded, leaf, row,hasFocus);
-        if(isRoot(value)){
-            setIcon(iconManager.Root());
-        }
-        else if(isQueueFolder(value)){
-            setIcon(iconManager.Queue());
-        }
-        else if(isChannelFolder(value)){
-            setIcon(iconManager.Channel());
-        }
-        else if(isChannelAuthFolder(value)){
-            setIcon(iconManager.AuthIcon());
-        }
-        else if(isPubFolder(value)){
-            setIcon(iconManager.PubIcon());
-        }
-        else if(isSubFolder(value)){
-            setIcon(iconManager.SubIcon());
-        }
-        if(sel && tree.isFocusOwner() && strongSelection(tree)){
-            // Colored icons would disappear on the accent colored selection: use the selection text color
-            setIcon(IconManager.InColor(getIcon(), getForeground()));
-        }
-        return this;
     }
 
     @Override
-    public Dimension getPreferredSize(){
-        Dimension size = super.getPreferredSize();
-        return new Dimension(size.width, Math.max(size.height, ROW_HEIGHT));
-    }
-
-    // "CONNECTED · 4": small muted header, a little space above it
-    private Component section(JTree tree, DefaultMutableTreeNode node, TreeNodeObject nodeInfo){
-        Font font = tree.getFont();
-        sectionLabel.setFont(font.deriveFont(Font.BOLD, font.getSize2D() - 2f));
-        sectionLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
-        sectionLabel.setText(nodeInfo.Name.toUpperCase(Locale.ROOT) + "  ·  " + TreeHelper.CountInSection(node));
-        sectionLabel.setVerticalAlignment(JLabel.BOTTOM);
-        sectionLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 5, 0));
-        sectionLabel.setPreferredSize(null);
-        sectionLabel.setPreferredSize(new Dimension(sectionLabel.getPreferredSize().width, SECTION_HEIGHT));
-        return sectionLabel;
+    public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded, boolean leaf, int index, boolean hasFocus) {
+        TreeNodeObject node = (TreeNodeObject) ((DefaultMutableTreeNode) value).getUserObject();
+        row.set(tree, node, sel && tree.isFocusOwner() && strongSelection(tree));
+        return row;
     }
 
     private static boolean strongSelection(JTree tree){
@@ -115,49 +83,36 @@ public class CustomTreeRender extends DefaultTreeCellRenderer {
         return Character.toUpperCase(words.charAt(0)) + words.substring(1) + " (" + reason + ")";
     }
 
-    private boolean isRoot(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.Root;
+    private static Icon icon(TreeNodeObject node){
+        boolean dark = com.formdev.flatlaf.FlatLaf.isLafDark();
+        switch(node.Type){
+            case Home:
+                return IconManager.Named("layout-dashboard", UIManager.getColor("App.linkForeground"));
+            case QueueManager:
+                return node.IsConnected() ? IconManager.Named("server", dark ? GREEN : new Color(0x17804F))
+                        : IconManager.Named("minus", UIManager.getColor("Label.disabledForeground"));
+            case Queues:
+                return IconManager.Named("inbox", dark ? new Color(0x7FA6F5) : new Color(0x1F5AD0));
+            case Channel:
+                return IconManager.Named("arrow-left-right", dark ? new Color(0xB79AF0) : new Color(0x7A48D8));
+            case ChannelAuth:
+                return IconManager.Named("shield-check", UIManager.getColor("Label.disabledForeground"));
+            case Pub:
+                return IconManager.Named("megaphone", dark ? new Color(0xEB9A64) : new Color(0xC4611A));
+            case Sub:
+                return IconManager.Named("bell-ring", dark ? new Color(0x4FC0B5) : new Color(0x0F7F76));
+            default:
+                return null;
+        }
     }
 
-    private boolean isQueueFolder(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.Queues;
-    }
-
-    private boolean isChannelFolder(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.Channel;
-    }
-
-    private boolean isChannelAuthFolder(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.ChannelAuth;
-    }
-
-    private boolean isPubFolder(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.Pub;
-    }
-
-    private boolean isSubFolder(Object value) {
-        TreeNodeObject nodeInfo = getTreeNodeObject(value);
-        return nodeInfo.Type == TreeNodeObjectType.Sub;
-    }
-
-    private TreeNodeObject getTreeNodeObject(Object value){
-        DefaultMutableTreeNode node = (DefaultMutableTreeNode)value;
-        TreeNodeObject nodeInfo = (TreeNodeObject)(node.getUserObject());
-        return nodeInfo;
-    }
-
-    /** Status dot, name and a secondary text (address, "Connecting…" or the last error). */
-    private static class QueueManagerRow extends JComponent {
-        private static final int DOT = 8;
+    /** Icon, name and, for a queue manager, a secondary text (address, "Connecting…" or the last error). */
+    private static class Row extends JComponent {
         private static final int GAP = 8;
         private TreeNodeObject node;
         private boolean onStrongSelection;
         private Font nameFont;
+        private Font detailFont;
         private String detail;
         private Color detailColor;
 
@@ -165,35 +120,36 @@ public class CustomTreeRender extends DefaultTreeCellRenderer {
             this.node = node;
             this.onStrongSelection = onStrongSelection;
             Font font = tree.getFont();
-            setFont(font);
-            nameFont = node.IsConnected() ? font.deriveFont(Font.BOLD) : font;
+            boolean section = node.Type == TreeNodeObject.TreeNodeObjectType.QueueManagerFolder;
+            detailFont = font.deriveFont(font.getSize2D() - 1f);
+            nameFont = section ? font.deriveFont(Font.BOLD, font.getSize2D() - 2f) : node.IsConnected() ? font.deriveFont(Font.BOLD) : font;
             Color muted = UIManager.getColor("Label.disabledForeground");
+            detail = "";
+            detailColor = muted;
             if(node.Connecting){
                 detail = "Connecting…";
-                detailColor = UIManager.getColor("Component.accentColor");
+                detailColor = UIManager.getColor("App.linkForeground");
             }
             else if(!node.IsConnected() && node.LastError != null){
-                detail = node.LastError;
-                detailColor = RED;
+                detail = node.LastError.replaceAll(" \\(\\d+\\)$", ""); // the code is in the tooltip
             }
-            else{
-                detail = node.ConnectionDetail == null ? "" : node.ConnectionDetail.Address()
-                        + (node.ConnectionDetail.IsTlsEnabled() ? " · TLS" : "");
-                detailColor = muted;
+            else if(node.ConnectionDetail != null){
+                detail = node.ConnectionDetail.Address() + (node.ConnectionDetail.IsTlsEnabled() ? " · TLS" : "");
             }
-            Color foreground = onStrongSelection ? UIManager.getColor("Tree.selectionForeground") : tree.getForeground();
-            setForeground(foreground);
+            setForeground(section ? muted : onStrongSelection ? UIManager.getColor("Tree.selectionForeground") : tree.getForeground());
             if(onStrongSelection){
-                detailColor = foreground;
+                detailColor = getForeground();
             }
+        }
+
+        private int textX(){
+            return node.Type == TreeNodeObject.TreeNodeObjectType.QueueManagerFolder ? SECTION_X : IconX(node) + 16 + GAP;
         }
 
         @Override
         public Dimension getPreferredSize(){
-            FontMetrics nameMetrics = getFontMetrics(nameFont);
-            FontMetrics metrics = getFontMetrics(getFont());
-            int width = 2 + DOT + GAP + nameMetrics.stringWidth(String.valueOf(node.Name)) + GAP + metrics.stringWidth(detail) + 4;
-            return new Dimension(width, ROW_HEIGHT);
+            int width = textX() + getFontMetrics(nameFont).stringWidth(String.valueOf(node.Name)) + GAP + getFontMetrics(detailFont).stringWidth(detail) + 4;
+            return new Dimension(width, node.Type == TreeNodeObject.TreeNodeObjectType.QueueManagerFolder ? SECTION_HEIGHT : ROW_HEIGHT);
         }
 
         @Override
@@ -201,42 +157,38 @@ public class CustomTreeRender extends DefaultTreeCellRenderer {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            int dotY = (getHeight() - DOT) / 2;
-            paintStatus(g2, 2, dotY);
-            int x = 2 + DOT + GAP;
+            paintIcon(g2);
+            int x = textX();
             g2.setFont(nameFont);
             FontMetrics nameMetrics = g2.getFontMetrics();
             int baseline = (getHeight() - nameMetrics.getHeight()) / 2 + nameMetrics.getAscent();
+            if(node.Type == TreeNodeObject.TreeNodeObjectType.QueueManagerFolder){
+                baseline = getHeight() - 6 - nameMetrics.getDescent(); // a little space above the header
+            }
             g2.setColor(getForeground());
             g2.drawString(String.valueOf(node.Name), x, baseline);
             x += nameMetrics.stringWidth(String.valueOf(node.Name)) + GAP;
-            g2.setFont(getFont());
+            g2.setFont(detailFont);
             g2.setColor(detailColor);
             g2.drawString(detail, x, baseline);
             g2.dispose();
         }
 
-        private void paintStatus(Graphics2D g2, int x, int y){
+        private void paintIcon(Graphics2D g2){
+            int x = IconX(node);
+            int y = (getHeight() - 16) / 2;
             if(node.Connecting){
                 // Spinning arc: QueueManagerTreeLayer repaints the list while a connection is opening
                 double angle = (System.currentTimeMillis() / 4) % 360;
-                g2.setColor(onStrongSelection ? getForeground() : UIManager.getColor("Component.accentColor"));
+                g2.setColor(onStrongSelection ? getForeground() : UIManager.getColor("App.linkForeground"));
                 g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g2.draw(new Arc2D.Double(x - 1, y - 1, DOT + 2, DOT + 2, -angle, 270, Arc2D.OPEN));
+                g2.draw(new Arc2D.Double(x + 2, y + 2, 12, 12, -angle, 270, Arc2D.OPEN));
                 return;
             }
-            if(node.IsConnected()){
-                g2.setColor(onStrongSelection ? getForeground() : GREEN);
-                g2.fill(new Ellipse2D.Double(x, y, DOT, DOT));
-            }
-            else if(node.LastError != null){
-                g2.setColor(onStrongSelection ? getForeground() : RED);
-                g2.fill(new Ellipse2D.Double(x, y, DOT, DOT));
-            }
-            else{
-                g2.setColor(onStrongSelection ? getForeground() : UIManager.getColor("Label.disabledForeground"));
-                g2.setStroke(new BasicStroke(1.5f));
-                g2.draw(new Ellipse2D.Double(x + 0.75, y + 0.75, DOT - 1.5, DOT - 1.5));
+            Icon icon = icon(node);
+            if(icon != null){
+                // Colored icons would disappear on the accent colored selection: use the selection text color
+                (onStrongSelection ? IconManager.InColor(icon, getForeground()) : icon).paintIcon(this, g2, x, y);
             }
         }
     }

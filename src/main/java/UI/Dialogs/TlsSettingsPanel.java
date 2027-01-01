@@ -143,12 +143,19 @@ public class TlsSettingsPanel extends JPanel {
         return c;
     }
 
+    /** False while the connection is in use: the settings are only shown. */
+    public void SetEditable(boolean editable) {
+        useTls.setEnabled(editable);
+        updateEnabled();
+    }
+
     private void updateEnabled() {
         boolean on = useTls.isSelected();
+        boolean editable = on && useTls.isEnabled();
         for (JComponent field : tlsFields) {
-            field.setEnabled(on);
+            field.setEnabled(editable);
         }
-        boolean file = on && fileTrust.isSelected();
+        boolean file = editable && fileTrust.isSelected();
         trustStore.setEnabled(file);
         trustStorePassword.setEnabled(file);
         trustBrowse.setEnabled(file);

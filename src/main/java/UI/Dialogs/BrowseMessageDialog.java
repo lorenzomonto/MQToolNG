@@ -5,35 +5,54 @@
  */
 package UI.Dialogs;
 
-import UI.Helpers.SwingThread;
-import MQApi.Enums.LogType;
 import MQApi.Enums.QueueType;
-import MQApi.Logs.LogWriter;
 import MQApi.Models.MQMessageIdModel;
+import MQApi.Overview.MQFormat;
 import MQApi.QueryModel.MQMessageListResult;
 import MQApi.Utilities.MQUtility;
 import UI.Helpers.DateTimeHelper;
 import UI.Helpers.IconManager;
+import UI.Helpers.SwingThread;
 import UI.Helpers.TableHelper;
-import UI.Misc.CustomTableCellRender;
+import UI.Misc.MessagePreviewPanel;
 import UI.Models.TableListObject;
+import UI.Overview.Widgets;
+import com.formdev.flatlaf.FlatClientProperties;
 import com.ibm.mq.MQException;
-import com.ibm.mq.MQMessage;
 import com.ibm.mq.MQQueueManager;
+import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.ComponentOrientation;
-import java.awt.Image;
+import java.awt.Graphics;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
-import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import javax.swing.ImageIcon;
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JLayer;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JSplitPane;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.LayerUI;
 
 /**
  *
@@ -52,6 +71,13 @@ public class BrowseMessageDialog extends DialogBase {
     private final javax.swing.JTextField pageField = new javax.swing.JTextField(4);
     private final javax.swing.JButton firstButton = new javax.swing.JButton();
     private final javax.swing.JButton lastButton = new javax.swing.JButton();
+    private final JLabel messageCountLabel = Widgets.Muted("");
+    private final JLabel rangeLabel = Widgets.Muted("");
+    private final JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, true);
+    private final MessagePreviewPanel preview = new MessagePreviewPanel(new PreviewActions());
+    // The message shown in the preview, null when it is closed
+    private MQMessageIdModel openedId;
+    private volatile int depth;
 
     public BrowseMessageDialog(java.awt.Frame parent, boolean modal, MQQueueManager queueManager, TableListObject selectedObject) {
         super(parent, modal,  queueManager,selectedObject );
@@ -62,9 +88,8 @@ public class BrowseMessageDialog extends DialogBase {
     }
 
     private void initCustomProperties(){
-        this.setTitle("Message browser");
-        // Room for the message columns (the generated layout packs the dialog small)
-        this.setSize(Math.max(getWidth(), 1000), Math.max(getHeight(), 640));
+        // Room for the message columns and the preview (the generated layout packs the dialog small)
+        this.setSize(Math.max(getWidth(), 1200), Math.max(getHeight(), 740));
         this.setIconImage(iconManager.BrowseMessageIcon().getImage());   
         String queueManagerName = "";
         try {
@@ -72,16 +97,274 @@ public class BrowseMessageDialog extends DialogBase {
         } catch (MQException ex) {
             Logger.getLogger(this.getClass().getName()).log(Level.SEVERE, null, ex);
         }
-        this.QueueManagerNameLabel.setText(queueManagerName);
+        this.setTitle("Message browser");
+        this.QueueManagerNameLabel.setText(queueManagerName + " / ");
         this.QueueNameLabel.setText(selectedObject.ObjectName);
         this.Refreshbutton.setEnabled(false);
         MessageListTable.setAutoCreateRowSorter(true);
         TableHelper.ToggleContentTable(MessageListTable, true);
         initPaging();
+        initLayout();
+        initTableKeys();
     }
 
-    // First and last page buttons, and the page number that can be typed (Enter goes to it); the tool bar
-    // is laid out from right to left: last, next, "/ total", page, previous, first
+    // Header with the queue and its actions, messages with the paging below, preview of the opened message on the right
+    private void initLayout(){
+        QueueManagerNameLabel.setPreferredSize(null);
+        QueueNameLabel.setPreferredSize(null);
+        UpdateTimeLabel.setPreferredSize(null);
+        QueueManagerNameLabel.putClientProperty(FlatClientProperties.STYLE, "font: +5; foreground: $Label.disabledForeground");
+        QueueNameLabel.putClientProperty(FlatClientProperties.STYLE, "font: bold +5");
+        QueueNameLabel.setMinimumSize(new java.awt.Dimension(1, 1));
+        JPanel titles = new JPanel();
+        titles.setLayout(new BoxLayout(titles, BoxLayout.X_AXIS));
+        titles.setOpaque(false);
+        titles.add(QueueManagerNameLabel);
+        titles.add(QueueNameLabel);
+        titles.add(Box.createHorizontalStrut(10));
+        titles.add(messageCountLabel);
+        for(JButton button : new JButton[]{Refreshbutton, Closebutton}){
+            button.setPreferredSize(null);
+            button.putClientProperty(FlatClientProperties.STYLE, Widgets.BUTTON_STYLE);
+        }
+        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header.putClientProperty(FlatClientProperties.STYLE, "background: $Tree.background");
+        header.setBorder(new EdgeLine(false, 14, 16));
+        header.add(titles, BorderLayout.CENTER);
+        header.add(Widgets.ButtonRow(Widgets.Button("Put message", this::putMessage), Widgets.Button("Backup…", this::backupQueue),
+                Refreshbutton, Closebutton), BorderLayout.EAST);
+
+        JPanel paging = new JPanel();
+        paging.setLayout(new BoxLayout(paging, BoxLayout.X_AXIS));
+        paging.putClientProperty(FlatClientProperties.STYLE, "background: $Table.background");
+        paging.setBorder(new EdgeLine(true, 8, 16));
+        rangeLabel.setMinimumSize(new java.awt.Dimension(1, 1));
+        paging.add(rangeLabel);
+        paging.add(Box.createHorizontalGlue());
+        for(JButton button : new JButton[]{firstButton, PreviousButton, NextButton, lastButton}){
+            button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        }
+        paging.add(firstButton);
+        paging.add(PreviousButton);
+        paging.add(Box.createHorizontalStrut(6));
+        paging.add(Widgets.Muted("Page"));
+        paging.add(Box.createHorizontalStrut(6));
+        paging.add(pageField);
+        paging.add(Box.createHorizontalStrut(6));
+        PageInfoLabel.putClientProperty(FlatClientProperties.STYLE, "foreground: $Label.disabledForeground");
+        paging.add(PageInfoLabel);
+        paging.add(Box.createHorizontalStrut(6));
+        paging.add(NextButton);
+        paging.add(lastButton);
+
+        TablePannel.setBorder(BorderFactory.createEmptyBorder());
+        TablePannel.getViewport().putClientProperty(FlatClientProperties.STYLE, "background: $Table.background");
+        ProgressBarPanel.putClientProperty(FlatClientProperties.STYLE, "background: $Table.background");
+        JPanel messages = new JPanel(new BorderLayout());
+        messages.add(jPanel1, BorderLayout.CENTER);
+        messages.add(paging, BorderLayout.SOUTH);
+        messages.setMinimumSize(new java.awt.Dimension(320, 100));
+
+        splitPane.setBorder(BorderFactory.createEmptyBorder());
+        splitPane.setResizeWeight(0.5);
+        splitPane.setLeftComponent(messages);
+        splitPane.setRightComponent(null);
+        splitPane.setDividerSize(0);
+        getContentPane().removeAll();
+        getContentPane().setLayout(new BorderLayout());
+        getContentPane().add(header, BorderLayout.NORTH);
+        getContentPane().add(splitPane, BorderLayout.CENTER);
+        // The row of the opened message has a bar in the accent color at its left
+        MessageListTable.setFillsViewportHeight(true);
+        jPanel1.remove(TablePannel);
+        TablePannel.setVisible(true); // the card layout hides what is removed from it
+        jPanel1.add(new JLayer<JComponent>(TablePannel, new OpenedRowMark()), "card2", 0);
+    }
+
+    // Enter opens the selected message; Esc closes the preview first, then the window
+    private void initTableKeys(){
+        MessageListTable.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openMessage");
+        MessageListTable.getActionMap().put("openMessage", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                openMessage();
+            }
+        });
+        KeyStroke escape = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
+        splitPane.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(escape, "closeMessage");
+        splitPane.getActionMap().put("closeMessage", new AbstractAction() {
+            @Override
+            public boolean isEnabled() {
+                return openedId != null;
+            }
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                closePreview();
+            }
+        });
+        // The table would take the key to cancel an edit, although its cells are not editable
+        MessageListTable.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(escape, "none");
+    }
+
+    /** Opens the selected message in the preview: only then its data is read. */
+    private void openMessage(){
+        TableListObject row = MessageListTable.getSelectedRow() < 0 ? null : TableHelper.GetCurrentTableSelectRowObject(MessageListTable);
+        if(row == null){
+            return;
+        }
+        openedId = row.MessageIdInfo;
+        if(splitPane.getRightComponent() == null){
+            splitPane.setRightComponent(preview);
+            splitPane.setDividerSize(UIManager.getInt("SplitPane.dividerSize"));
+            splitPane.setDividerLocation(splitPane.getWidth() / 2);
+        }
+        preview.Open(queueManager, selectedObject.ObjectName, openedId, "Message " + row.ObjectName);
+        jPanel1.repaint();
+    }
+
+    private void closePreview(){
+        openedId = null;
+        splitPane.setRightComponent(null);
+        splitPane.setDividerSize(0);
+        preview.Clear();
+        MessageListTable.requestFocusInWindow();
+        jPanel1.repaint();
+    }
+
+    private static boolean sameMessage(MQMessageIdModel one, MQMessageIdModel other){
+        if(one == null || other == null){
+            return false;
+        }
+        return one.MessageToken != null && other.MessageToken != null ? Arrays.equals(one.MessageToken, other.MessageToken)
+                : Arrays.equals(one.MessageId, other.MessageId) && Arrays.equals(one.CorrelationdId, other.CorrelationdId);
+    }
+
+    private void messagesChanged(){
+        updateTable();
+        FireActionEvent();
+    }
+
+    private void putMessage(){
+        MessageEditDialog dialog = DialogFactory.CreateMessageNewDialog(ParentJFrame, true, queueManager, selectedObject.ObjectName);
+        dialog.AddDialogActionListener(e -> messagesChanged());
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    // The whole queue; the messages selected in the list are backed up from its menu
+    private void backupQueue(){
+        BackupRestoreMessageDialog dialog = DialogFactory.CreateBackupRestoreMessageDialog(ParentJFrame, true, queueManager, selectedObject, null);
+        dialog.SetUsage(BackupRestoreMessageDialog.Usage_Backup);
+        dialog.AddDialogActionListener(e -> messagesChanged());
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    private void copyToQueue(MQMessageIdModel id, boolean hasDeadLetterHeader){
+        String[] target = new String[1];
+        SelectObjectDialog dialog = DialogFactory.CreateSelectObjectDialog(ParentJFrame, true, queueManager,
+                new QueueType[]{QueueType.Local, QueueType.Alias, QueueType.Remote});
+        dialog.setTitle("Copy the message to a queue");
+        dialog.AddDialogActionListener(e -> target[0] = e.getActionCommand());
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+        if(target[0] == null){
+            return;
+        }
+        boolean withoutHeader = false;
+        if(hasDeadLetterHeader){
+            String[] options = {"Remove it", "Keep it", "Cancel"};
+            int answer = JOptionPane.showOptionDialog(this, "This message has a dead letter header, which applications usually do not expect.\nRemove it from the copy put on "
+                    + target[0] + "?", "Copy message", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+            if(answer != 0 && answer != 1){
+                return;
+            }
+            withoutHeader = answer == 0;
+        }
+        boolean remove = withoutHeader;
+        Thread thread = new Thread(() -> {
+            String error = null;
+            try {
+                MQUtility.CopyMessage(queueManager, selectedObject.ObjectName, id, target[0], remove);
+            } catch (MQException ex) {
+                error = MQUtility.getMQReturnMessage(ex.getCompCode(), ex.getReason());
+            }
+            String problem = error;
+            SwingThread.RunOnEdt(() -> {
+                if(problem != null){
+                    JOptionPane.showMessageDialog(this, problem, "Error", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                JOptionPane.showMessageDialog(this, "The message has been copied to " + target[0], "Success", JOptionPane.INFORMATION_MESSAGE);
+                messagesChanged();
+            });
+        });
+        thread.start();
+    }
+
+    private class PreviewActions implements MessagePreviewPanel.Actions {
+        @Override
+        public void Edit() {
+            showMessageEditDialog(openedId);
+        }
+
+        @Override
+        public void CopyToQueue(boolean hasDeadLetterHeader) {
+            copyToQueue(openedId, hasDeadLetterHeader);
+        }
+
+        @Override
+        public void Delete() {
+            deleteMessages(new ArrayList<>(Arrays.asList(openedId)));
+        }
+
+        @Override
+        public void ClosePreview() {
+            closePreview();
+        }
+    }
+
+    /** Paints the mark of the opened message over the table, which scrolls sideways under it. */
+    private class OpenedRowMark extends LayerUI<JComponent> {
+        @Override
+        public void paint(Graphics g, JComponent layer) {
+            super.paint(g, layer);
+            if(openedId == null){
+                return;
+            }
+            Component view = TablePannel.getViewport();
+            Point origin = SwingUtilities.convertPoint(view, 0, 0, layer);
+            Graphics clipped = g.create(origin.x, origin.y, view.getWidth(), view.getHeight());
+            clipped.setColor(UIManager.getColor("Component.accentColor"));
+            for(int row = 0; row < MessageListTable.getRowCount(); row++){
+                TableListObject object = TableHelper.GetTableSelectRowObject(MessageListTable, row);
+                if(object != null && sameMessage(object.MessageIdInfo, openedId)){
+                    Rectangle cell = MessageListTable.getCellRect(row, 0, true);
+                    clipped.fillRect(0, cell.y - TablePannel.getViewport().getViewPosition().y, 3, cell.height);
+                }
+            }
+            clipped.dispose();
+        }
+    }
+
+    /** Line at the top or at the bottom of a bar, with space inside. */
+    private static class EdgeLine extends EmptyBorder {
+        private final boolean top;
+
+        EdgeLine(boolean top, int vertical, int horizontal) {
+            super(vertical, horizontal, vertical, horizontal);
+            this.top = top;
+        }
+
+        @Override
+        public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
+            g.setColor(UIManager.getColor("App.line"));
+            g.fillRect(x, top ? y : y + height - 1, width, 1);
+        }
+    }
+
+    // First and last page buttons, and the page number that can be typed (Enter goes to it)
     private void initPaging(){
         firstButton.setIcon(iconManager.FirstIcon());
         firstButton.setToolTipText("First page");
@@ -96,10 +379,9 @@ public class BrowseMessageDialog extends DialogBase {
         pageField.setComponentOrientation(ComponentOrientation.LEFT_TO_RIGHT);
         pageField.setHorizontalAlignment(javax.swing.JTextField.CENTER);
         pageField.setToolTipText("Type a page number and press Enter to go to it");
-        // The tool bar of the form is 25 px high: a compact field fits in it
-        pageField.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE, "margin: 0,4,0,4; minimumHeight: 22");
-        pageField.setMaximumSize(new java.awt.Dimension(56, 24));
-        pageField.setPreferredSize(new java.awt.Dimension(56, 24));
+        pageField.putClientProperty(FlatClientProperties.STYLE, "margin: 0,4,0,4");
+        pageField.setMaximumSize(new java.awt.Dimension(56, 28));
+        pageField.setPreferredSize(new java.awt.Dimension(56, 28));
         pageField.addActionListener(e -> {
             try{
                 int page = Integer.parseInt(pageField.getText().trim());
@@ -115,12 +397,6 @@ public class BrowseMessageDialog extends DialogBase {
             pageField.setText(Integer.toString(currentPage));
             pageField.selectAll();
         });
-        PageInfoLabel.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 0, 0, 4));
-        PagingToolBar.add(lastButton, 0);
-        PagingToolBar.add(javax.swing.Box.createHorizontalStrut(4), 3);
-        PagingToolBar.add(pageField, 4);
-        PagingToolBar.add(javax.swing.Box.createHorizontalStrut(4), 5);
-        PagingToolBar.add(firstButton);
     }
 
     private void goToPage(int page){
@@ -136,7 +412,7 @@ public class BrowseMessageDialog extends DialogBase {
     private JPopupMenu getMessagelListTablePopupMenu(){
         JPopupMenu popup = new JPopupMenu();
         JMenuItem backupMenuItem = new JMenuItem("Backup messages to file",iconManager.BackupMessageIcon());
-        JMenuItem saveContentMenuItem = new JMenuItem("Save message content to file",iconManager.BackupMessageIcon());
+        JMenuItem saveContentMenuItem = new JMenuItem("Save message content to file",iconManager.SaveContentIcon());
         JMenuItem deleteMenuItem = new JMenuItem("Delete messages",iconManager.Delete());
         deleteMenuItem.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
@@ -153,6 +429,11 @@ public class BrowseMessageDialog extends DialogBase {
                 backupMessages(true);
             }
         });
+        JMenuItem openMenuItem = new JMenuItem("Open in new window", IconManager.InTextColor("external-link"));
+        openMenuItem.addActionListener(e -> showMessageEditDialog(TableHelper.GetCurrentTableSelectRowObject(MessageListTable).MessageIdInfo));
+        Widgets.SetInk(deleteMenuItem, Widgets.RED);
+        popup.add(openMenuItem);
+        popup.addSeparator();
         popup.add(saveContentMenuItem);
         popup.add(backupMenuItem);
         popup.add(deleteMenuItem);
@@ -163,18 +444,20 @@ public class BrowseMessageDialog extends DialogBase {
     private void deleteMessages(){
          ArrayList<TableListObject> selectedObjects = TableHelper.GetCurrentTableSelectRowObjects(MessageListTable);
          if(selectedObjects != null && selectedObjects.size() > 0){
-            ArrayList<MQMessageIdModel> idModels = turnToMessageIdModel(selectedObjects);
-            DestoryMessagesDialog dialog = new DestoryMessagesDialog(ParentJFrame, true ,queueManager, selectedObject, idModels,false);
-            dialog.AddDialogActionListener(new ActionListener() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    updateTable();
-                    FireActionEvent();
-                }
-            });
-            dialog.setLocationRelativeTo(this);
-            dialog.setVisible(true);  
+            deleteMessages(turnToMessageIdModel(selectedObjects));
          }
+    }
+
+    private void deleteMessages(ArrayList<MQMessageIdModel> idModels){
+        DestoryMessagesDialog dialog = new DestoryMessagesDialog(ParentJFrame, true ,queueManager, selectedObject, idModels,false);
+        dialog.AddDialogActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                messagesChanged();
+            }
+        });
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);  
     }
     
     private void backupMessages(boolean isSaveMessageContent){
@@ -405,7 +688,7 @@ public class BrowseMessageDialog extends DialogBase {
 
     private void MessageListTableMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_MessageListTableMouseClicked
         if(evt.getButton() == MouseEvent.BUTTON1 && evt.getClickCount() == 2){
-            showMessageEditDialog();
+            openMessage();
         }
         else if(evt.getButton() == MouseEvent.BUTTON3){
             TableHelper.SetSelectedRow(MessageListTable, evt.getPoint());
@@ -424,6 +707,7 @@ public class BrowseMessageDialog extends DialogBase {
             @Override
             public void run() {
                 int queueDepth = MQUtility.GetQueueDepth(queueManager, selectedObject.ObjectName);
+                depth = queueDepth;
                 totalPage = getTotalPage(queueDepth, maxMessagePerPage);
                 if(currentPage > totalPage){
                     currentPage = totalPage;
@@ -440,12 +724,41 @@ public class BrowseMessageDialog extends DialogBase {
                         JOptionPane.showMessageDialog(ParentJFrame, result.ErrorMessage, "Error", JOptionPane.ERROR_MESSAGE);
                     }
                     tableLoadFinish();
+                    showRange(result.QuerySuccess ? result.DataModels.size() : 0);
+                    keepPreview();
+                    if(openedId == null){
+                        MessageListTable.requestFocusInWindow();
+                    }
                 });
             }
         });
         thread.start();       
     }
     
+    private void showRange(int rows){
+        messageCountLabel.setText(MQFormat.Number(depth) + (depth == 1 ? " message" : " messages"));
+        int first = (Math.max(currentPage, 1) - 1) * maxMessagePerPage + 1;
+        rangeLabel.setText(rows == 0 ? "No messages"
+                : MQFormat.Number(first) + "–" + MQFormat.Number(first + rows - 1) + " of " + MQFormat.Number(Math.max(depth, first + rows - 1))
+                        + " · Double-click a message to open it");
+        rangeLabel.setToolTipText(UpdateTimeLabel.getText());
+        Refreshbutton.setToolTipText(UpdateTimeLabel.getText());
+    }
+
+    // The opened message stays open after a refresh, unless it is no longer in the list (deleted, or replaced by an edit)
+    private void keepPreview(){
+        if(openedId == null){
+            return;
+        }
+        for(int row = 0; row < MessageListTable.getRowCount(); row++){
+            TableListObject object = TableHelper.GetTableSelectRowObject(MessageListTable, row);
+            if(object != null && sameMessage(object.MessageIdInfo, openedId)){
+                return;
+            }
+        }
+        closePreview();
+    }
+
     private int getTotalPage(int queueDepth, int maxMessagePerPage){
         int result = queueDepth % maxMessagePerPage > 0 ? 1 : 0;
         result += queueDepth / maxMessagePerPage;
@@ -460,20 +773,18 @@ public class BrowseMessageDialog extends DialogBase {
         this.lastButton.setEnabled(false);
         this.pageField.setEnabled(false);
         this.Refreshbutton.setEnabled(false);
-        this.TablePannel.setVisible(false);
+        ((java.awt.CardLayout) this.jPanel1.getLayout()).show(jPanel1, "card3");
         this.MessageListTable.setEnabled(false);
         ProgressBar.setIndeterminate(true);
-        this.ProgressBarPanel.setVisible(true);
     }
     
     private void tableLoadFinish(){
         String timeStamp = DateTimeHelper.GetCurrentTimeStamp();
-        this.ProgressBarPanel.setVisible(false);
-        this.TablePannel.setVisible(true);
+        ((java.awt.CardLayout) this.jPanel1.getLayout()).show(jPanel1, "card2");
         this.MessageListTable.setEnabled(true);
         this.UpdateTimeLabel.setText("Last updated: " + timeStamp + "");
         this.Refreshbutton.setEnabled(true);     
-        this.PageInfoLabel.setText("/ " + Math.max(this.totalPage, 1));
+        this.PageInfoLabel.setText("of " + Math.max(this.totalPage, 1));
         this.pageField.setText(Integer.toString(Math.max(this.currentPage, 1)));
         ProgressBar.setIndeterminate(false);
         if(totalPage > 1){
@@ -495,10 +806,7 @@ public class BrowseMessageDialog extends DialogBase {
         
     }
     
-    private void showMessageEditDialog(){
-        
-        TableListObject selectedRowObject = TableHelper.GetCurrentTableSelectRowObject(MessageListTable);
-        MQMessageIdModel messageId = selectedRowObject.MessageIdInfo;
+    private void showMessageEditDialog(MQMessageIdModel messageId){
         MessageEditDialog dialog = DialogFactory.CreateMessageEditDialog(ParentJFrame, true, queueManager, selectedObject.ObjectName,messageId);
         dialog.AddDialogActionListener(new ActionListener() {
             @Override

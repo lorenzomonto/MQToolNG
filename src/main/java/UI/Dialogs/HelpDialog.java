@@ -24,10 +24,19 @@ public class HelpDialog extends javax.swing.JDialog {
     public HelpDialog(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
-        String text = "<p><b>" + UI.AppInfo.NAME + " " + UI.AppInfo.Version() + "</b></p>" +
-                      "<p>A modernized fork of MQAdminTool, originally developed by Jianbin Zhou " +
+        String text = "<p>A modernized fork of MQAdminTool, originally developed by Jianbin Zhou " +
                         "(<a href='https://github.com/bintoo/MQAdminTool'>github.com/bintoo/MQAdminTool</a>).</p>" +
                       "<p>Written in Java 21 and using the IBM MQ client 9.4. Released under the GNU General Public License v3.0.</p>" +
+                      "<p>Features :\n" +
+                        "<ul>" +
+                          " <li>Queue managers: overview of all of them with what needs attention, also administered through another one.</li>" +
+                          " <li>Messages: browse, preview, edit, copy to another queue, backup to file and restore.</li>" +
+                          " <li>Queues, channels, topics and subscriptions: status, properties and automatic refresh; depth chart of a queue.</li>" +
+                          " <li>Configuration: MQSC export, comparison of two queue managers, authority records.</li>" +
+                          " <li>Event log of a queue manager.</li>" +
+                          " <li>Optional TLS for the connections.</li>" +
+                        "</ul>" +
+                      "</p>" +
                       "<p>Please report bugs and suggestions at " +
                         "<a href='" + UI.AppInfo.REPOSITORY_URL + "/issues'>" + UI.AppInfo.REPOSITORY_URL + "/issues</a></p>" +
                       "<p>If MQToolNG is useful to you, you can support its development with a donation: " +
@@ -37,17 +46,23 @@ public class HelpDialog extends javax.swing.JDialog {
                         "<ul>" +
                           " <li>Only client connections (host, port and channel): the local bindings mode is not supported.</li>" +
                         "</ul>" +
-                      "</p>" +
-                      "<p>Features :\n" +
-                        "<ul>" +
-                          " <li>Generate Inactive Subs Report : Right click on subs of a connected queue manager. Checks for those with 0 Input/Output destination queues.</li>" +
-                          " <li>Log queue clear activities : A log entry of date/time/queue(qmgr)/number of msgs believed to have cleared will be in ./app/log/</li>" +
-                        "</ul>" +
                       "</p>";
         
         this.TextPane.setContentType("text/html");
+        // Text and links as in the rest of the application
+        this.TextPane.putClientProperty(javax.swing.JEditorPane.HONOR_DISPLAY_PROPERTIES, true);
+        this.TextPane.setFont(javax.swing.UIManager.getFont("Label.font"));
+        java.awt.Color link = javax.swing.UIManager.getColor("App.linkForeground");
+        if(link != null){
+            text = "<style>a { color: " + String.format("#%06x", link.getRGB() & 0xFFFFFF) + "; } ul { margin-left: 20px; }</style>" + text;
+        }
         this.TextPane.setText(text);
+        this.TextPane.setCaretPosition(0);
         this.TextPane.setEditable(false);
+        this.jLabel1.setText(UI.AppInfo.NAME + " " + UI.AppInfo.Version());
+        this.jLabel1.setFont(javax.swing.UIManager.getFont("Label.font").deriveFont(java.awt.Font.BOLD, 18f));
+        this.jScrollPane2.setPreferredSize(new java.awt.Dimension(620, 550));
+        pack();
         this.TextPane.addHyperlinkListener(new HyperlinkListener() {
             @Override
             public void hyperlinkUpdate(HyperlinkEvent e) {
@@ -116,7 +131,7 @@ public class HelpDialog extends javax.swing.JDialog {
                 .addContainerGap()
                 .addComponent(jLabel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 222, Short.MAX_VALUE)
+                .addComponent(jScrollPane2, javax.swing.GroupLayout.DEFAULT_SIZE, 550, Short.MAX_VALUE)
                 .addContainerGap())
         );
 

@@ -31,6 +31,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
 
 /**
  *
@@ -249,9 +250,14 @@ public class XMLHelper {
     }
     
     public static boolean IsXML(String xml) {
-         try {
-            final InputSource src = new InputSource(new StringReader(xml));
-            final Node document = SecureDocumentBuilderFactory().newDocumentBuilder().parse(src).getDocumentElement();
+        if(xml == null || !xml.stripLeading().startsWith("<")){
+            return false;
+        }
+        try {
+            DocumentBuilder db = SecureDocumentBuilderFactory().newDocumentBuilder();
+            // Not XML is a normal answer: the default handler would write "[Fatal Error]" on the console
+            db.setErrorHandler(new DefaultHandler());
+            db.parse(new InputSource(new StringReader(xml)));
             return true;
         } catch (Exception e) {
             return false;

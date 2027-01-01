@@ -30,8 +30,13 @@ Modified in November 2026:
   dmpmqmsg (qload) written and read.
 - Configuration of a queue manager as an MQSC script (like dmpmqcfg), comparison of two queue managers
   with the commands that align the second one, and authority records (setmqaut) shown and changed.
-- Message browser: JSON shown indented; message properties shown and changed.
-- Automatic refresh of the lists and of the queue manager page, and a depth chart of a queue.
+- Start page with all the queue managers: key figures of the connected ones, what needs attention, and the
+  others with their last connection error.
+- Message browser with a preview beside the list (data, MQMD, properties, dead letter header), read only
+  on double click or Enter; JSON shown indented; message properties shown and changed; copy of a message to
+  another queue, also without its dead letter header.
+- Automatic refresh of the lists and of the queue manager page, chosen from the Refresh button, and a depth
+  chart of a queue.
 - Events of a queue manager shown as a log (authority failures, channels, full queues, configuration
   changes with the attributes changed, commands), and the event settings of the queue manager.
 - Fixes: UI updates moved to the Swing event thread, background connection to the queue manager,

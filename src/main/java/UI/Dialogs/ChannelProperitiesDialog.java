@@ -2312,8 +2312,8 @@ public class ChannelProperitiesDialog extends ObjectPropertiesDialogBase {
         model.UseDLQ = getComboBoxValue(this.UseDeadLetterQueueComboBox);
         model.PutAuthority = getComboBoxValue(this.PutAuthorityComboBox);
         model.SharingConversations = getSpinnerBoxValue(this.SharingConversationSpinner);
-        model.ClusterName = getTextFieldValue(this.ShareInClusterTextField);
-        model.ClusterNamelist = getTextFieldValue(this.ShareInListClusterTextField);
+        model.ClusterName = clusterValue(this.ShareInClusterRadioButton, this.ShareInClusterTextField);
+        model.ClusterNamelist = clusterValue(this.ShareInListClusterRadioButton, this.ShareInListClusterTextField);
         model.CLWLChannelRank = getSpinnerBoxValue(this.CLWLRankSpinner);
         model.CLWLChannelPriority = getSpinnerBoxValue(this.CLWLPrioritySpinner);
         model.NetworkPriority = getSpinnerBoxValue(this.NetworkPrioritySpinner);
@@ -2370,12 +2370,12 @@ public class ChannelProperitiesDialog extends ObjectPropertiesDialogBase {
         this.ChannelMonitoringComboBox.setModel(new DefaultComboBoxModel(new ComboBoxItemModel[]{
             new ComboBoxItemModel("Off", MQConstants.MQMON_OFF), new ComboBoxItemModel("Queue manager", MQConstants.MQMON_Q_MGR), 
             new ComboBoxItemModel("Low", MQConstants.MQMON_LOW), new ComboBoxItemModel("Medium", MQConstants.MQMON_MEDIUM),
-            new ComboBoxItemModel("Hight", MQConstants.MQMON_HIGH),
+            new ComboBoxItemModel("High", MQConstants.MQMON_HIGH),
         }));
         this.ChannelStatisticComboBox.setModel(new DefaultComboBoxModel(new ComboBoxItemModel[]{
             new ComboBoxItemModel("Off", MQConstants.MQMON_OFF), new ComboBoxItemModel("Queue manager", MQConstants.MQMON_Q_MGR), 
             new ComboBoxItemModel("Low", MQConstants.MQMON_LOW), new ComboBoxItemModel("Medium", MQConstants.MQMON_MEDIUM),
-            new ComboBoxItemModel("Hight", MQConstants.MQMON_HIGH),
+            new ComboBoxItemModel("High", MQConstants.MQMON_HIGH),
         }));
     }
         

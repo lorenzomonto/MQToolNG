@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JTree;
+import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.DefaultTreeSelectionModel;
@@ -30,9 +31,8 @@ import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 
 /**
- * The queue manager list: a section of the connected queue managers and one of the others, in
- * alphabetical order. A connected queue manager administered through another connected one is shown
- * under it. The root is hidden.
+ * The queue manager list: the row of all the queue managers, then a section of the connected ones and
+ * one of the others, in alphabetical order. The root is hidden.
  *
  * @author jzhou
  */
@@ -41,6 +41,7 @@ public class TreeHelper {
     private static JTree treeBuff;
     // Every queue manager node, wherever it is shown (or hidden by the filter)
     private static final List<DefaultMutableTreeNode> queueManagerNodes = new ArrayList<>();
+    private static DefaultMutableTreeNode homeNode;
     private static DefaultMutableTreeNode connectedSection;
     private static DefaultMutableTreeNode notConnectedSection;
     private static String filter = "";
@@ -54,16 +55,29 @@ public class TreeHelper {
         TreeView.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         TreeView.setRootVisible(false);
         TreeView.setShowsRootHandles(false);
+        hideTreeHandles(TreeView);
+        TreeView.addPropertyChangeListener("UI", e -> hideTreeHandles(TreeView));
+        TreeView.setToggleClickCount(0); // only the arrow opens and closes a row
         DefaultTreeModel model = (DefaultTreeModel)TreeView.getModel();
         DefaultMutableTreeNode root = (DefaultMutableTreeNode)model.getRoot();
         root.removeAllChildren();
         root.setUserObject(new TreeNodeObject(UI.AppInfo.NAME, TreeNodeObject.TreeNodeObjectType.Root));
+        homeNode = new DefaultMutableTreeNode(new TreeNodeObject("All queue managers", TreeNodeObject.TreeNodeObjectType.Home));
         connectedSection = new DefaultMutableTreeNode(new TreeNodeObject("Connected", TreeNodeObject.TreeNodeObjectType.QueueManagerFolder));
         notConnectedSection = new DefaultMutableTreeNode(new TreeNodeObject("Not connected", TreeNodeObject.TreeNodeObjectType.QueueManagerFolder));
         queueManagerNodes.clear();
         expanded.clear();
+        root.add(homeNode);
         model.reload(root);
         treeBuff = TreeView;
+    }
+
+    // The rows paint their own arrow; the one of the theme would show at the edge of the tree
+    private static void hideTreeHandles(JTree TreeView){
+        if(TreeView.getUI() instanceof BasicTreeUI){
+            ((BasicTreeUI)TreeView.getUI()).setExpandedIcon(null);
+            ((BasicTreeUI)TreeView.getUI()).setCollapsedIcon(null);
+        }
     }
 
     public static void AddQueueManagerNodeToTreeView(JTree TreeView, ConnectionDetailModel connectionDetail){
@@ -75,6 +89,12 @@ public class TreeHelper {
         if(node.getRoot() == TreeView.getModel().getRoot()){
             TreeView.setSelectionPath(new TreePath(node.getPath()));
         }
+    }
+
+    /** Opens the page of all the queue managers. */
+    public static void SelectHome(JTree TreeView){
+        hiddenSelection = null;
+        TreeView.setSelectionPath(new TreePath(homeNode.getPath()));
     }
 
     public static ConnectionDetailModel DeleteQueueManagerNodeFromTreeView(JTree TreeView){
@@ -92,10 +112,8 @@ public class TreeHelper {
         }
         queueManagerNodes.remove(node);
         node.removeFromParent();
-        if(hiddenSelection == node){
-            hiddenSelection = null;
-        }
         Arrange(TreeView, null);
+        SelectHome(TreeView);
         return nodeObject.ConnectionDetail;
     }
 
@@ -107,7 +125,10 @@ public class TreeHelper {
         AddConnectedQueueManagerNode(TreeView, selectedNode, queueManager);
     }
 
-    // Builds the child nodes of a queue manager node once its connection is open (must run on the EDT)
+    /**
+     * Builds the child nodes of a queue manager node once its connection is open (must run on the EDT).
+     * Its page opens, unless it was connected from the page of all the queue managers.
+     */
     public static void AddConnectedQueueManagerNode(JTree TreeView, DefaultMutableTreeNode selectedNode, MQQueueManager queueManager){
         TreeNodeObject nodeObject = (TreeNodeObject) selectedNode.getUserObject();
         if(queueManager != null){
@@ -124,22 +145,25 @@ public class TreeHelper {
             DefaultMutableTreeNode subNodes = new DefaultMutableTreeNode(subObject);
             DefaultMutableTreeNode channelAuthNodes = new DefaultMutableTreeNode(channelAuthObject);
             channelNodes.add(channelAuthNodes);
-            // Before the queue managers administered through this one, if any
-            selectedNode.insert(queueNodes, 0);
-            selectedNode.insert(channelNodes, 1);
-            selectedNode.insert(pubNodes, 2);
-            selectedNode.insert(subNodes, 3);
+            selectedNode.add(queueNodes);
+            selectedNode.add(channelNodes);
+            selectedNode.add(pubNodes);
+            selectedNode.add(subNodes);
             Arrange(TreeView, selectedNode);
-            if(selectedNode.getRoot() == TreeView.getModel().getRoot()){
+            if(!IsHomeSelected(TreeView) && selectedNode.getRoot() == TreeView.getModel().getRoot()){
                 TreeView.setSelectionPath(new TreePath(selectedNode.getPath()));
             }
         }
     }
 
     public static void DisconnectQueueManager(JTree TreeView) throws MQException{
-        DefaultMutableTreeNode selectedNode = (DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent();
+        DisconnectQueueManager(TreeView, (DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent());
+    }
+
+    /** Its page opens, unless it was disconnected from the page of all the queue managers. */
+    public static void DisconnectQueueManager(JTree TreeView, DefaultMutableTreeNode selectedNode) throws MQException{
         TreeNodeObject nodeObject = (TreeNodeObject) selectedNode.getUserObject();
-        removeObjectFolders(selectedNode);
+        selectedNode.removeAllChildren();
         try {
             if(nodeObject.IsConnected()){
                 PCFAgentPool.ReleaseAll(nodeObject.QueueManager);
@@ -149,7 +173,7 @@ public class TreeHelper {
         } finally {
             nodeObject.Summary = null;
             Arrange(TreeView, null);
-            if(selectedNode.getRoot() == TreeView.getModel().getRoot()){
+            if(!IsHomeSelected(TreeView) && selectedNode.getRoot() == TreeView.getModel().getRoot()){
                 TreeView.setSelectionPath(new TreePath(selectedNode.getPath()));
             }
         }
@@ -206,17 +230,14 @@ public class TreeHelper {
         return nodeObject != null && nodeObject.Type != TreeNodeObject.TreeNodeObjectType.QueueManager && GetCurrentSelectedQueueManager(TreeView) != null;
     }
 
-    public static void RefreshTreeView(JTree TreeView, ConnectionDetailModel connectionDetail){
-        DefaultMutableTreeNode node = (DefaultMutableTreeNode) TreeView.getLastSelectedPathComponent();
+    /** Shows the new settings of a queue manager. */
+    public static void RefreshTreeView(JTree TreeView, DefaultMutableTreeNode node, ConnectionDetailModel connectionDetail){
         TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
         nodeObject.Name = connectionDetail.QueueManager;
         nodeObject.ConnectionDetail = connectionDetail;
         nodeObject.LastError = null;
         // The name may have changed: the list puts it back in its alphabetical place
         Arrange(TreeView, null);
-        if(node.getRoot() == TreeView.getModel().getRoot()){
-            TreeView.setSelectionPath(new TreePath(node.getPath()));
-        }
     }
 
     /** Shows only the queue managers whose name or address contains the text (ignoring case). */
@@ -239,17 +260,41 @@ public class TreeHelper {
                 && ((TreeNodeObject) ((DefaultMutableTreeNode) node).getUserObject()).Type == TreeNodeObject.TreeNodeObjectType.QueueManagerFolder;
     }
 
-    /** Number of queue managers shown in a section, those under another queue manager included. */
-    public static int CountInSection(DefaultMutableTreeNode section){
-        int count = 0;
-        Enumeration<TreeNode> nodes = section.depthFirstEnumeration();
-        while(nodes.hasMoreElements()){
-            Object userObject = ((DefaultMutableTreeNode) nodes.nextElement()).getUserObject();
-            if(userObject instanceof TreeNodeObject && ((TreeNodeObject) userObject).Type == TreeNodeObject.TreeNodeObjectType.QueueManager){
-                count++;
+    public static boolean IsHomeSelected(JTree TreeView){
+        return TreeView.getLastSelectedPathComponent() == homeNode;
+    }
+
+    /** True when the filter hides every queue manager. */
+    public static boolean IsNothingFound(){
+        return !filter.isEmpty() && connectedSection.getChildCount() == 0 && notConnectedSection.getChildCount() == 0;
+    }
+
+    /** Every queue manager node in alphabetical order, the hidden ones included. */
+    public static List<DefaultMutableTreeNode> QueueManagerNodes(){
+        List<DefaultMutableTreeNode> nodes = new ArrayList<>(queueManagerNodes);
+        sortByName(nodes);
+        return nodes;
+    }
+
+    private static void sortByName(List<DefaultMutableTreeNode> nodes){
+        nodes.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
+                String.valueOf(((TreeNodeObject) a.getUserObject()).Name), String.valueOf(((TreeNodeObject) b.getUserObject()).Name)));
+    }
+
+    /** Opens the page of a queue manager, or of one of its object folders; also when the filter of the list hides it. */
+    public static void Select(JTree TreeView, DefaultMutableTreeNode queueManagerNode, TreeNodeObject.TreeNodeObjectType type){
+        DefaultMutableTreeNode target = queueManagerNode;
+        for(int i = 0; i < queueManagerNode.getChildCount(); i++){
+            DefaultMutableTreeNode child = (DefaultMutableTreeNode) queueManagerNode.getChildAt(i);
+            if(((TreeNodeObject) child.getUserObject()).Type == type){
+                target = child;
             }
         }
-        return count;
+        if(target.getRoot() == TreeView.getModel().getRoot()){
+            TreePath path = new TreePath(target.getPath());
+            TreeView.setSelectionPath(path);
+            TreeView.scrollPathToVisible(path);
+        }
     }
 
     /** The connected queue manager nodes, the hidden ones included. */
@@ -288,18 +333,10 @@ public class TreeHelper {
         for(int i = 0; i < node.getChildCount(); i++){
             model.nodeChanged(node.getChildAt(i));
         }
-        TreeNode parent = node.getParent();
-        while(parent != null && !IsSection(parent)){
-            parent = parent.getParent();
-        }
-        if(parent != null){
-            model.nodeChanged(parent); // the count of the section
-        }
     }
 
     /**
-     * Puts every queue manager in its section (or under the queue manager it is administered through),
-     * keeping the selection and the expanded nodes.
+     * Puts every queue manager in its section, keeping the selection and the expanded nodes.
      */
     public static void Arrange(JTree TreeView){
         Arrange(TreeView, null);
@@ -349,17 +386,12 @@ public class TreeHelper {
                     shown.add(node);
                 }
             }
-            shown.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
-                    String.valueOf(((TreeNodeObject) a.getUserObject()).Name), String.valueOf(((TreeNodeObject) b.getUserObject()).Name)));
+            sortByName(shown);
             for(DefaultMutableTreeNode node : shown){
                 TreeNodeObject nodeObject = (TreeNodeObject) node.getUserObject();
-                if(!nodeObject.IsConnected()){
-                    notConnectedSection.add(node);
-                    continue;
-                }
-                DefaultMutableTreeNode via = connectedVia(shown, nodeObject);
-                (via != null ? via : connectedSection).add(node);
+                (nodeObject.IsConnected() ? connectedSection : notConnectedSection).add(node);
             }
+            root.add(homeNode);
             if(connectedSection.getChildCount() > 0){
                 root.add(connectedSection);
             }
@@ -398,20 +430,6 @@ public class TreeHelper {
         }
     }
 
-    // The connected queue manager a remote one is administered through, when it is shown
-    private static DefaultMutableTreeNode connectedVia(List<DefaultMutableTreeNode> shown, TreeNodeObject remote){
-        if(remote.ConnectionDetail == null || !remote.ConnectionDetail.IsRemote()){
-            return null;
-        }
-        for(DefaultMutableTreeNode node : shown){
-            TreeNodeObject other = (TreeNodeObject) node.getUserObject();
-            if(other != remote && other.IsConnected() && remote.ConnectionDetail.IsThrough(other.ConnectionDetail)){
-                return node;
-            }
-        }
-        return null;
-    }
-
     private static boolean matchesFilter(TreeNodeObject nodeObject){
         if(filter.isEmpty()){
             return true;
@@ -419,16 +437,6 @@ public class TreeHelper {
         String name = String.valueOf(nodeObject.Name).toLowerCase(Locale.ROOT);
         String address = nodeObject.ConnectionDetail == null ? "" : nodeObject.ConnectionDetail.Address().toLowerCase(Locale.ROOT);
         return name.contains(filter) || address.contains(filter);
-    }
-
-    // The object folders (queues, channels...) of a queue manager node, not the queue managers shown under it
-    private static void removeObjectFolders(DefaultMutableTreeNode queueManagerNode){
-        for(int i = queueManagerNode.getChildCount() - 1; i >= 0; i--){
-            DefaultMutableTreeNode child = (DefaultMutableTreeNode) queueManagerNode.getChildAt(i);
-            if(((TreeNodeObject) child.getUserObject()).Type != TreeNodeObject.TreeNodeObjectType.QueueManager){
-                queueManagerNode.remove(i);
-            }
-        }
     }
 
     private static DefaultMutableTreeNode getQueueManagerNode(DefaultMutableTreeNode node){

@@ -78,17 +78,17 @@ public class MQChannelPropertyModel extends MQObjectPropertyModel{
     public String MCAUserIdentifier;
 //    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIACH_MSG_COMPRESSION, VarType = VariableType.Number)
 //    public Integer MessageCompression;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MSG_EXIT_NAME, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MSG_EXIT_NAME, VarType = VariableType.TextArray)
     public String[] MsgExit;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIACH_MR_COUNT, VarType = VariableType.Number)
     public Integer MsgRetryCount;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MR_EXIT_NAME, VarType = VariableType.Text, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MR_EXIT_NAME, VarType = VariableType.Text)
     public String MsgRetryExit;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIACH_MR_INTERVAL, VarType = VariableType.Number)
     public Integer MsgRetryInterval;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MR_EXIT_USER_DATA, VarType = VariableType.Text, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MR_EXIT_USER_DATA, VarType = VariableType.Text)
     public String MsgRetryUserData;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MSG_EXIT_USER_DATA, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_MSG_EXIT_USER_DATA, VarType = VariableType.TextArray)
     public String[] MsgUserData;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIACH_NETWORK_PRIORITY, VarType = VariableType.Number)
     public Integer NetworkPriority;
@@ -102,17 +102,17 @@ public class MQChannelPropertyModel extends MQObjectPropertyModel{
     public Integer PutAuthority;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCA_Q_MGR_NAME, VarType = VariableType.Text)
     public String QMgrName;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_RCV_EXIT_NAME, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_RCV_EXIT_NAME, VarType = VariableType.TextArray)
     public String[] ReceiveExit;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_RCV_EXIT_USER_DATA, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_RCV_EXIT_USER_DATA, VarType = VariableType.TextArray)
     public String[] ReceiveUserData;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEC_EXIT_NAME, VarType = VariableType.Text, SendToPCF = false)//
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEC_EXIT_NAME, VarType = VariableType.Text)//
     public String SecurityExit;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEC_EXIT_USER_DATA, VarType = VariableType.Text, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEC_EXIT_USER_DATA, VarType = VariableType.Text)
     public String SecurityUserData;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEND_EXIT_NAME, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEND_EXIT_NAME, VarType = VariableType.TextArray)
     public String[] SendExit;
-    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEND_EXIT_USER_DATA, VarType = VariableType.TextArray, SendToPCF = false)
+    @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQCACH_SEND_EXIT_USER_DATA, VarType = VariableType.TextArray)
     public String[] SendUserData;
     @MQObjectPropertyAnnotation(MQConstant = MQConstants.MQIACH_SEQUENCE_NUMBER_WRAP, VarType = VariableType.Number)
     public Integer SeqNumberWrap;

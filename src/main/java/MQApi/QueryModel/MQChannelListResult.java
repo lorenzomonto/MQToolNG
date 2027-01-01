@@ -83,7 +83,7 @@ public class MQChannelListResult extends MQQueryResultBase{
         public Integer MaxInstancesPerClient;
         @MQObjectListtAnnotation(DisplayName = "Description", MQConstant = MQConstants.MQCACH_DESC, VarType = VariableType.Text,QueryType = QueryType.ChannelDetail, TrueFalseDisplayValue = {""})
         public String Description;
-        @MQObjectListtAnnotation(DisplayName = "SSL Cihper Spec", MQConstant = MQConstants.MQCACH_SSL_CIPHER_SUITE, VarType = VariableType.Text,QueryType = QueryType.ChannelDetail, TrueFalseDisplayValue = {""})
+        @MQObjectListtAnnotation(DisplayName = "SSL Cipher Spec", MQConstant = MQConstants.MQCACH_SSL_CIPHER_SUITE, VarType = VariableType.Text,QueryType = QueryType.ChannelDetail, TrueFalseDisplayValue = {""})
         public String SSLChiperSpec;
         @MQObjectListtAnnotation(DisplayName = "Share conversations", MQConstant = MQConstants.MQIACH_SHARING_CONVERSATIONS, VarType = VariableType.Number, QueryType = QueryType.ChannelDetail, TrueFalseDisplayValue = {""})
         public Integer ShareConversations;

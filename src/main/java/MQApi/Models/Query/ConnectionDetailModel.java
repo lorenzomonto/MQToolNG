@@ -74,7 +74,8 @@ public class ConnectionDetailModel {
     public boolean IsThrough(ConnectionDetailModel direct) {
         return IsRemote() && direct != null && !direct.IsRemote()
                 && ViaQueueManager.trim().equals(String.valueOf(direct.QueueManager).trim())
-                && java.util.Objects.equals(Host, direct.Host) && java.util.Objects.equals(Port, direct.Port);
+                && java.util.Objects.equals(Host, direct.Host) && java.util.Objects.equals(Port, direct.Port)
+                && java.util.Objects.equals(Channel, direct.Channel) && IsTlsEnabled() == direct.IsTlsEnabled();
     }
 
     /** The intermediate connection, rebuilt from the settings copied in this remote one. */

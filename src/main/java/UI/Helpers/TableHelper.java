@@ -15,11 +15,13 @@ import MQApi.QueryModel.MQPubListResult.PubDetailModel;
 import MQApi.QueryModel.MQQueueListResult.QueueDetailModel;
 import MQApi.QueryModel.MQSubListResult.SubDetailModel;
 import UI.Misc.DepthCellRender;
+import UI.Misc.QueueValueRender;
 import UI.Models.TableListObject;
 import java.awt.Component;
 import java.awt.Point;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Map;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
@@ -35,6 +37,20 @@ import javax.swing.table.TableColumnModel;
  */
 public class TableHelper {
     private static final int RESIZE_SAMPLE_ROWS = 200;
+    // Shorter titles for the columns of the queues; the exported files keep the names of the attributes
+    private static final Map<String, String> QUEUE_HEADERS = Map.ofEntries(
+            Map.entry("Queue name", "Queue"),
+            Map.entry("Queue type", "Type"),
+            Map.entry("Queue depth status", "Depth"),
+            Map.entry("Open input count", "Readers"),
+            Map.entry("Open output count", "Writers"),
+            Map.entry("Put message", "Put"),
+            Map.entry("Get message", "Get"),
+            Map.entry("Remote queue name", "Remote queue"),
+            Map.entry("Default persistent", "Persistence"),
+            Map.entry("Trigger control", "Trigger"),
+            Map.entry("Creation", "Created"),
+            Map.entry("Alteration", "Altered"));
 
     /**
      * Read-only model whose column class is the class of the first non-null value.
@@ -84,7 +100,7 @@ public class TableHelper {
         });
     }
 
-    // Headers aligned like the cell values instead of centered
+    // Headers aligned like the cell values (numbers on the right) instead of centered
     private static void alignHeadersLeading(JTable table){
         TableCellRenderer base = table.getTableHeader().getDefaultRenderer();
         if(base instanceof LeadingHeaderRenderer){
@@ -104,7 +120,9 @@ public class TableHelper {
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column){
             Component component = base.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
             if(component instanceof JLabel){
-                ((JLabel) component).setHorizontalAlignment(SwingConstants.LEADING);
+                // Without a table while the header measures itself
+                boolean number = table != null && column >= 0 && Number.class.isAssignableFrom(table.getColumnClass(column));
+                ((JLabel) component).setHorizontalAlignment(number ? SwingConstants.TRAILING : SwingConstants.LEADING);
             }
             return component;
         }
@@ -121,11 +139,13 @@ public class TableHelper {
         Object[][] tablleDataObjects = null;
         if(dataModel != null && dataModel.size() > 0){
             Class<?> modelClass = dataModel.get(0).getClass();
+            boolean queues = dataModel.get(0) instanceof QueueDetailModel;
             ArrayList<Field> fields = new ArrayList<Field>();
             for(Field field : modelClass.getFields()){
                 MQObjectListtAnnotation annotation = field.getAnnotation(MQObjectListtAnnotation.class);
                 if(annotation != null && annotation.ShowOnTable()){
-                    headerNames.add(annotation.DisplayName());
+                    String name = annotation.DisplayName();
+                    headerNames.add(queues ? QUEUE_HEADERS.getOrDefault(name, name) : name);
                     fields.add(field);
                 }
             }
@@ -192,8 +212,11 @@ public class TableHelper {
             alignHeadersLeading(contentTable);
             // Object names with an icon for their type (and status for channels)
             contentTable.setDefaultRenderer(TableListObject.class, new UI.Misc.ObjectNameRender());
-            if(headerNames.contains("Queue depth status")){
-                contentTable.getColumn("Queue depth status").setCellRenderer(new DepthCellRender());
+            if(rows != null && dataModel.get(0) instanceof QueueDetailModel){
+                contentTable.getColumn("Depth").setCellRenderer(new DepthCellRender());
+                for(String column : new String[]{"Readers", "Writers", "Put", "Get"}){
+                    contentTable.getColumn(column).setCellRenderer(new QueueValueRender(column.endsWith("ers")));
+                }
             }
             resizeColumnWidth(contentTable);
             contentTable.getTableHeader().setReorderingAllowed(false); 
@@ -336,8 +359,11 @@ public class TableHelper {
     private static void resizeColumnWidth(JTable table) {
         final TableColumnModel columnModel = table.getColumnModel();
         for (int column = 0; column < table.getColumnCount(); column++) {
-            int width = 150; // Min width
             int maxWidth = 300;
+            // The title and its sort arrow
+            Component header = table.getTableHeader().getDefaultRenderer().getTableCellRendererComponent(table,
+                    columnModel.getColumn(column).getHeaderValue(), false, false, -1, column);
+            int width = Math.min(maxWidth, Math.max(70, header.getPreferredSize().width + 14));
             // Measuring a sample is enough to size the column and keeps big lists fast
             int rows = Math.min(table.getRowCount(), RESIZE_SAMPLE_ROWS);
             for (int row = 0; row < rows && width < maxWidth; row++) {

@@ -45,6 +45,7 @@ import java.io.OutputStreamWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -69,22 +70,54 @@ public class MQUtility {
      * transferring large messages. The lengths shown stay those of the whole message.
      */
     static final int LIST_BUFFER = 16384;
+    /** UTF-8, the character set of the new messages. */
+    public static final int UTF8_CCSID = 1208;
 
-    public static boolean PutMessage(MQQueueManager queueManager, String queueName, MQMessage message){    
+    public static void PutMessage(MQQueueManager queueManager, String queueName, MQMessage message) throws MQException{
         MQQueue queue = null;
         try {
             // On a remote queue manager the message goes there through the channels of the connected one
             queue = queueManager.accessQueue(queueName, CMQC.MQOO_OUTPUT, MQConnection.IsRemote(queueManager) ? MQConnection.RemoteTarget(queueManager) : "", null, null);
             queue.put(message);
-            closeQueue(queue);
-        } catch (Exception ex) {
+        } catch (MQException ex) {
             LogWriter.WriteToLog("MQUtility", "PutMessage", ex);
+            throw ex;
+        } finally {
             closeQueue(queue);
-            return false;
         }
-        return true;
     }  
     
+    /**
+     * Puts a copy of the message on another queue, with its headers, properties and descriptor; the
+     * original stays where it is. withoutDlh leaves the dead-letter header out of the copy. Without the
+     * authority to set the context (user, put date and application) the queue manager sets a new one.
+     */
+    public static void CopyMessage(MQQueueManager queueManager, String queueName, MQMessageIdModel id, String targetQueue, boolean withoutDlh) throws MQException{
+        MQMessage message = GetMessage(queueManager, queueName, id, false);
+        if(withoutDlh){
+            message = RemoveMQDLH(message);
+        }
+        MQQueue queue = null;
+        try {
+            MQPutMessageOptions options = new MQPutMessageOptions();
+            try {
+                queue = queueManager.accessQueue(targetQueue, CMQC.MQOO_OUTPUT | CMQC.MQOO_SET_ALL_CONTEXT);
+                options.options = CMQC.MQPMO_SET_ALL_CONTEXT;
+            } catch (MQException ex) {
+                if(ex.getReason() != MQConstants.MQRC_NOT_AUTHORIZED){
+                    throw ex;
+                }
+                queue = queueManager.accessQueue(targetQueue, CMQC.MQOO_OUTPUT);
+            }
+            queue.put(message, options);
+        } catch (MQException ex) {
+            LogWriter.WriteToLog("MQUtility", "CopyMessage", ex);
+            throw ex;
+        } finally {
+            closeQueue(queue);
+        }
+    }
+
     public static int GetQueueDepth(MQQueueManager queueManager, String queueName){
         MQQueue queue = null;
         int result = 0;
@@ -98,15 +131,11 @@ public class MQUtility {
         return result;
     }
     
-    public static MQMessage GetMessage(MQQueueManager queueManager, String queueName, MQMessageIdModel messageIdModel, boolean matchPosition, boolean asEBCDIC) throws MQException{
+    public static MQMessage GetMessage(MQQueueManager queueManager, String queueName, MQMessageIdModel messageIdModel, boolean matchPosition) throws MQException{
         MQQueue queue = null;
         MQMessage message = new MQMessage();
-        if(asEBCDIC){
-            message.characterSet = 500;
-            message.encoding = 785;
-        }
         MQGetMessageOptions options = new MQGetMessageOptions();
-        options.options = asEBCDIC ? CMQC.MQGMO_BROWSE_NEXT | CMQC.MQGMO_CONVERT : CMQC.MQGMO_BROWSE_NEXT;
+        options.options = CMQC.MQGMO_BROWSE_NEXT;
         try {
             queue = queueManager.accessQueue(queueName, CMQC.MQOO_INQUIRE | CMQC.MQOO_BROWSE);
             if(matchPosition){
@@ -1242,6 +1271,16 @@ public class MQUtility {
      * z/OS). Bytes that are not valid in that character set become replacement characters.
      */
     public static String GetMessageStringContent(MQMessage message, Integer length){
+        return stringContent(message, length, null);
+    }
+
+    /** The data after the headers read as EBCDIC, for messages that do not say they are. */
+    public static String GetMessageEbcdicContent(MQMessage message){
+        return stringContent(message, null, Charset.forName("IBM500"));
+    }
+
+    // In the character set the message gives for its data when charset is null
+    private static String stringContent(MQMessage message, Integer length, Charset charset){
         try{
             int messageLength = message.getMessageLength();
             List<MQHeader> headers = ReadHeaders(message);
@@ -1251,7 +1290,7 @@ public class MQUtility {
             int requiredLen = length != null && length < messageLength ? length : messageLength;
             byte[] buff = new byte[Math.max(0, requiredLen)];
             message.readFully(buff);
-            return new String(buff, DataCharset(message, headers));
+            return new String(buff, charset != null ? charset : DataCharset(message, headers));
         }catch(IOException ex){
             Logger.getLogger(MQUtility.class.getName()).log(Level.SEVERE, null, ex);
         }
@@ -1260,8 +1299,9 @@ public class MQUtility {
 
     /**
      * Replaces the data of the message with the text and keeps its headers (DLH, RFH2...) as they
-     * are, with the text in the character set they give for the data. A message without headers
-     * becomes MQSTR. setDescriptor sets the edited MQMD values once the old data is cleared.
+     * are, with the text in the character set they give for the data. A message without headers and
+     * format becomes MQSTR. setDescriptor sets the edited MQMD values. When the text cannot be written
+     * in its character set the message keeps the old data, and the exception says which character.
      */
     public static void ReplaceText(MQMessage message, String text, Runnable setDescriptor) throws IOException {
         List<MQHeader> headers = ReadHeaders(message);
@@ -1272,20 +1312,89 @@ public class MQUtility {
         byte[] headerBytes = new byte[headerLength];
         message.seek(0);
         message.readFully(headerBytes);
-        message.clearMessage();
+        int oldCharacterSet = message.characterSet;
+        String oldFormat = message.format;
         setDescriptor.run();
         if(headerLength == 0){
-            message.writeString(text);
-            message.format = MQConstants.MQFMT_STRING;
-            return;
+            if(message.format == null || message.format.trim().isEmpty()){
+                message.format = MQConstants.MQFMT_STRING;
+            }
+            if(hasProperties(message)){
+                // The MQ classes send the properties with the data declared as UTF-8, whatever this CCSID is
+                message.characterSet = UTF8_CCSID;
+            }
         }
+        byte[] data;
+        try{
+            data = encode(text, message, headers);
+        }
+        catch(IOException ex){
+            // The headers and the data are still the old ones
+            message.characterSet = oldCharacterSet;
+            message.format = oldFormat;
+            throw ex;
+        }
+        message.clearMessage();
         message.write(headerBytes);
-        message.write(text.getBytes(DataCharset(message, headers)));
+        message.write(data);
+    }
+
+    private static boolean hasProperties(MQMessage message){
+        try{
+            return message.getPropertyNames("%").hasMoreElements();
+        }
+        catch(MQException ex){
+            return false;
+        }
+    }
+
+    // The text in the character set of the data: a character it does not have is an error, not a "?"
+    private static byte[] encode(String text, MQMessage message, List<MQHeader> headers) throws IOException{
+        int[] data = dataCharacterSet(message, headers);
+        Charset charset;
+        try{
+            charset = charset(data[0], data[1]);
+        }
+        catch(Exception ex){
+            throw new IOException("The text cannot be written in the character set of the message: CCSID " + data[0] + " is not supported", ex);
+        }
+        CharsetEncoder encoder = charset.newEncoder();
+        for(int i = 0; i < text.length(); i += Character.charCount(text.codePointAt(i))){
+            String character = new String(Character.toChars(text.codePointAt(i)));
+            if(!encoder.canEncode(character)){
+                throw new IOException("The character '" + character + "' does not exist in the character set of the message (CCSID "
+                        + data[0] + ").\n" + (headers.isEmpty() ? "Remove it, or choose UTF-8 as character set in the MQMD tab." : "Remove it from the text."));
+            }
+        }
+        return text.getBytes(charset);
+    }
+
+    // A Unicode character set without byte order mark follows the encoding of the integers
+    private static Charset charset(int ccsid, int encoding) throws Exception{
+        Charset charset = Charset.forName(CCSID.getCodepage(ccsid));
+        if(charset.equals(StandardCharsets.UTF_16)){
+            return (encoding & MQConstants.MQENC_INTEGER_MASK) == MQConstants.MQENC_INTEGER_REVERSED ? StandardCharsets.UTF_16LE : StandardCharsets.UTF_16BE;
+        }
+        return charset;
     }
 
     /** Character set of the data after the headers: the last one a header gives, otherwise the MQMD one. */
     public static Charset DataCharset(MQMessage message, List<MQHeader> headers){
+        int[] data = dataCharacterSet(message, headers);
+        for(int candidate : new int[]{data[0], message.characterSet}){
+            try{
+                return charset(candidate, data[1]);
+            }catch(Exception ex){
+                // Not known to Java: try the next one
+            }
+        }
+        return StandardCharsets.UTF_8;
+    }
+
+    // CCSID and encoding of the data after the headers
+    private static int[] dataCharacterSet(MQMessage message, List<MQHeader> headers){
         int ccsid = message.characterSet;
+        int encoding = message.encoding;
         for(MQHeader header : headers){
             if(header instanceof MQChainable){
                 // MQCCSI_INHERIT and the other special values (zero or negative) keep the previous one
@@ -1293,16 +1402,12 @@ public class MQUtility {
                 if(next > 0){
                     ccsid = next;
                 }
+                if(((MQChainable) header).nextEncoding() > 0){
+                    encoding = ((MQChainable) header).nextEncoding();
+                }
             }
         }
-        for(int candidate : new int[]{ccsid, message.characterSet}){
-            try{
-                return Charset.forName(CCSID.getCodepage(candidate));
-            }catch(Exception ex){
-                // Not known to Java: try the next one
-            }
-        }
-        return StandardCharsets.UTF_8;
+        return new int[]{ccsid, encoding};
     }
     
     // test method

@@ -32,7 +32,7 @@ public class MQQueueStatusListResult extends MQQueryResultBase  {
         public String LastGetTime;  
         @MQObjectListtAnnotation(DisplayName = "Last put date", MQConstant = MQConstants.MQCACF_LAST_PUT_DATE, VarType = VariableType.Text, QueryType = QueryType.QueueStatusDetial)
         public String LastPutDate;  
-        @MQObjectListtAnnotation(DisplayName = "Last put date", MQConstant = MQConstants.MQCACF_LAST_PUT_TIME, VarType = VariableType.Text, QueryType = QueryType.QueueStatusDetial)
+        @MQObjectListtAnnotation(DisplayName = "Last put time", MQConstant = MQConstants.MQCACF_LAST_PUT_TIME, VarType = VariableType.Text, QueryType = QueryType.QueueStatusDetial)
         public String LastPutTime;  
         @MQObjectListtAnnotation(DisplayName = "Oldest message (seconds)", MQConstant = MQConstants.MQIACF_OLDEST_MSG_AGE, VarType = VariableType.Number, QueryType = QueryType.QueueStatusDetial, ShowOnTable = false)
         public Integer OldestMsgAge;   

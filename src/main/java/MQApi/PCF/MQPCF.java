@@ -524,6 +524,19 @@ public class MQPCF {
             }
             PCFMessage[] pcfResponse = agent.send(pcfCmdQueryDetail);
             assignCommandReturnResult(pcfResponse[0], result);
+            for(PCFMessage response : pcfResponse){
+                if(response.getCompCode() == 0 || response.getReason() == MQConstants.MQRCCF_COMMAND_FAILED){
+                    continue;
+                }
+                if(response.getReason() == MQConstants.MQRCCF_CHANNEL_NOT_ACTIVE && toStatus == ChannelStatusType.Stopped){
+                    // There was no instance to end, but the channel is now stopped
+                    result.QuerySuccess = true;
+                    result.ErrorMessage = null;
+                    continue;
+                }
+                assignCommandReturnResult(response, result);
+                break;
+            }
         } catch (MQDataException ex) {
             LogWriter.WriteToLog("MQPCF", "StopChannel", ex);
             result.QuerySuccess = false;
@@ -767,7 +780,8 @@ public class MQPCF {
         List<Field> valueFields;
         try {
             constructor = modelClass.getDeclaredConstructor(model.getClass());
-            typeField = modelClass.getField("Type");
+            // Topics and subscriptions have no type
+            typeField = type == null ? null : modelClass.getField("Type");
             nameField = modelClass.getField("Name");
             modelArray = (ArrayList<Y>)model.getClass().getField("DataModels").get(model);
             valueFields = getValueFields(modelClass);
@@ -913,7 +927,8 @@ public class MQPCF {
                case TextArray :{
                    Object value = response.getParameterValue(mqConstant);
                    if(value != null){
-                       field.set(model, value);
+                       // A single value comes as a text, not as a list
+                       field.set(model, value instanceof String ? new String[]{(String)value} : value);
                    }
                    else
                        field.set(model, null);
@@ -1007,7 +1022,11 @@ public class MQPCF {
         try {           
             agent = getPCFMessageAgent(queueManager);;
             PCFMessage pcfCmd = new PCFMessage(isCreate ? MQConstants.MQCMD_CREATE_Q : MQConstants.MQCMD_CHANGE_Q);
-            addParameters(model, pcfCmd);
+            addParameters(model, isCreate ? null : GetQueueProperties(queueManager, model.Name), pcfCmd);
+            if(model.Type == MQConstants.MQQT_MODEL && model.DefinitionType != null){
+                // The queue manager accepts it for the model queues only
+                pcfCmd.addParameter(MQConstants.MQIA_DEFINITION_TYPE, model.DefinitionType);
+            }
             if(!isCreate && model.Type != MQConstants.MQQT_MODEL){
                 pcfCmd.addParameter(MQConstants.MQIACF_FORCE, MQConstants.MQFC_YES); //always force change
             }
@@ -1032,7 +1051,7 @@ public class MQPCF {
         try {           
             agent = getPCFMessageAgent(queueManager);;
             PCFMessage pcfCmd = new PCFMessage(isCreate ? MQConstants.MQCMD_CREATE_CHANNEL : MQConstants.MQCMD_CHANGE_CHANNEL);
-            addParameters(model, pcfCmd);
+            addParameters(model, isCreate ? null : GetChannelProperties(queueManager, model.Name), pcfCmd);
             PCFMessage[] pcfResponse = agent.send(pcfCmd);
             assignCommandReturnResult(pcfResponse[0], result);
         } catch (MQDataException ex) {
@@ -1048,7 +1067,8 @@ public class MQPCF {
         return result;
     }
     
-    private static void addParameters(Object model, PCFMessage pcfCmd ){
+    // An empty text is sent, to clear the property, only when the current object (null for a new one) has a value
+    private static void addParameters(Object model, Object current, PCFMessage pcfCmd ){
         for(Field field : model.getClass().getFields()){
             try {
                 int parameter = field.getAnnotation(MQObjectPropertyAnnotation.class).MQConstant();
@@ -1062,11 +1082,17 @@ public class MQPCF {
                             if(!stringValue.isEmpty()){
                                 pcfCmd.addParameter(parameter, stringValue);
                             }
+                            else if(hasText(current == null ? null : field.get(current))){
+                                pcfCmd.addParameter(parameter, " ");
+                            }
                             break;
                         case TextArray :
                             String[] stringValues = (String[])value;
-                            if(stringValues.length > 0){
+                            if(hasText(stringValues)){
                                 pcfCmd.addParameter(parameter, stringValues);
+                            }
+                            else if(hasText(current == null ? null : field.get(current))){
+                                pcfCmd.addParameter(parameter, new String[]{" "});
                             }
                             break;
                         case Number: 
@@ -1085,6 +1111,10 @@ public class MQPCF {
         }        
     }
     
+    private static boolean hasText(Object value){
+        return value != null && !(value instanceof String[] ? String.join("", (String[])value) : value.toString()).trim().isEmpty();
+    }
+
     private static void assignCommandReturnResult(PCFMessage pcfResponse,MQCommandResult result){
         if(pcfResponse.getCompCode() == 0){
             result.QuerySuccess = true;

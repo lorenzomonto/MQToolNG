@@ -1,8 +1,11 @@
 package UI.Helpers;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -33,5 +36,22 @@ class XMLHelperSecurityTest {
         assertTrue(formatted.contains("<amount>12.50</amount>"));
         assertTrue(formatted.contains("\n"), "pretty printed");
         assertFalse(XMLHelper.IsXML("plain text message"));
+    }
+
+    /** Messages that are not XML are ordinary: nothing is written on the console. */
+    @Test
+    void contentThatIsNotXmlIsRefusedSilently() {
+        PrintStream console = System.err;
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(written, true));
+        try {
+            for (String content : new String[]{null, "", "  ", "plain text", "{\"a\":1}", "<a><b></a>", "<"}) {
+                assertFalse(XMLHelper.IsXML(content), "Taken as XML: " + content);
+            }
+            assertTrue(XMLHelper.IsXML("<a/>"));
+        } finally {
+            System.setErr(console);
+        }
+        assertEquals("", written.toString());
     }
 }

@@ -1,6 +1,7 @@
 package UI.Misc;
 
 import MQApi.QueryModel.QueueDepthStatusModel;
+import UI.Overview.Widgets;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -16,17 +17,15 @@ import javax.swing.UIManager;
 import javax.swing.table.TableCellRenderer;
 
 /**
- * Queue depth cell: "95 / 100   95%".
- * The number of messages is bold (muted when the queue is empty), the maximum depth is muted,
- * and the fill percentage is shown, in orange or red, only when the queue is more than 60% full.
+ * Queue depth cell: a small bar that shows how full the queue is, then "64 / 100".
+ * The number of messages is bold, or muted when the queue is empty; the maximum depth is muted.
  */
 public class DepthCellRender extends JComponent implements TableCellRenderer {
 
-    private static final Color WARNING = new Color(0xE8833A);
-    private static final Color CRITICAL = new Color(0xE5484D);
-    private static final int WARNING_PERCENT = 60;
-    private static final int CRITICAL_PERCENT = 90;
     private static final int PADDING = 10;
+    private static final int BAR_WIDTH = 56;
+    private static final int BAR_HEIGHT = 6;
+    private static final int GAP = 10;
 
     private final NumberFormat numberFormat = NumberFormat.getIntegerInstance();
     private boolean hasValue;
@@ -66,10 +65,6 @@ public class DepthCellRender extends JComponent implements TableCellRenderer {
         return " / " + numberFormat.format(max);
     }
 
-    private String percentText() {
-        return percent > WARNING_PERCENT ? "   " + percent + "%" : "";
-    }
-
     private Font boldFont() {
         return getFont().deriveFont(Font.BOLD);
     }
@@ -95,7 +90,7 @@ public class DepthCellRender extends JComponent implements TableCellRenderer {
         // Used to size the column
         FontMetrics fm = getFontMetrics(getFont());
         int width = hasValue
-                ? getFontMetrics(boldFont()).stringWidth(countText() + percentText()) + fm.stringWidth(maxText())
+                ? BAR_WIDTH + GAP + getFontMetrics(boldFont()).stringWidth(countText()) + fm.stringWidth(maxText())
                 : 0;
         return new Dimension(width + 2 * PADDING, fm.getHeight());
     }
@@ -106,6 +101,7 @@ public class DepthCellRender extends JComponent implements TableCellRenderer {
         try {
             g2.setColor(getBackground());
             g2.fillRect(0, 0, getWidth(), getHeight());
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             FontMetrics fm = g2.getFontMetrics(getFont());
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -113,6 +109,16 @@ public class DepthCellRender extends JComponent implements TableCellRenderer {
             if (!hasValue) {
                 return; // queues that hold no messages (alias, remote, model): empty cell
             }
+            int barY = (getHeight() - BAR_HEIGHT) / 2;
+            g2.setColor(strongSelection() ? muted() : UIManager.getColor("App.track"));
+            g2.fillRoundRect(x, barY, BAR_WIDTH, BAR_HEIGHT, BAR_HEIGHT, BAR_HEIGHT);
+            if (current > 0) {
+                // Even an almost empty queue shows a sliver
+                int filled = Math.max(BAR_HEIGHT, Math.min(BAR_WIDTH, BAR_WIDTH * percent / 100));
+                g2.setColor(strongSelection() ? getForeground() : Widgets.FillColor(percent));
+                g2.fillRoundRect(x, barY, filled, BAR_HEIGHT, BAR_HEIGHT, BAR_HEIGHT);
+            }
+            x += BAR_WIDTH + GAP;
             // Number of messages: bold, muted when the queue is empty
             Font countFont = current == 0 ? getFont() : boldFont();
             g2.setFont(countFont);
@@ -123,13 +129,6 @@ public class DepthCellRender extends JComponent implements TableCellRenderer {
             g2.setFont(getFont());
             g2.setColor(muted());
             g2.drawString(maxText(), x, baseline);
-            x += fm.stringWidth(maxText());
-            // Fill percentage, only when the queue is filling up
-            if (percent > WARNING_PERCENT) {
-                g2.setFont(boldFont());
-                g2.setColor(strongSelection() ? getForeground() : percent > CRITICAL_PERCENT ? CRITICAL : WARNING);
-                g2.drawString(percentText(), x, baseline);
-            }
         } finally {
             g2.dispose();
         }
